@@ -1,8 +1,30 @@
 {% extends "base.html" %}
 {% block title %}Вход{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/guest-preview.css?v={{ asset_version }}">{% endblock %}
 {% block content %}
-<div class="panel" style="max-width:420px;margin:60px auto">
-  <h1>Вход</h1>
+<div class="welcome-shell">
+  <header class="welcome-heading">
+    <p class="guest-eyebrow">QUOTVERBA · ИССЛЕДОВАНИЕ ТЕКСТА</p>
+    <h1>Море слов —<br>твоя стихия.</h1>
+    <p class="welcome-lead">От отдельного слова к целому корпусу. Исследуйте лексику, замечайте закономерности и сравнивайте тексты.</p>
+  </header>
+  <div class="welcome-options">
+    <section class="panel welcome-guest" aria-labelledby="guest-title">
+      <p class="guest-eyebrow">БЕЗ РЕГИСТРАЦИИ</p>
+      <h2 id="guest-title">Попробовать на своём тексте</h2>
+      <p>Общий анализ, обзоры и дашборды в одной гостевой сессии.</p>
+      <ul class="guest-benefits">
+        <li>До 5 текстов · до 5000 слов в каждом</li>
+        <li>До 5 словарей · до 20 слов в каждом</li>
+        <li>Стоп-слова без ограничения количества</li>
+      </ul>
+      <a class="guest-button" href="/guest-preview">Посмотреть гостевую форму <span aria-hidden="true">→</span></a>
+      <p class="help">Предварительный просмотр: можно проверить форму и лимиты. Анализ пока не подключён.</p>
+      <p class="guest-retention">В гостевом режиме данные будут удаляться после завершения сессии или 30 минут бездействия.</p>
+    </section>
+<section class="panel welcome-login" aria-labelledby="login-title">
+  <p class="guest-eyebrow">ЕСТЬ УЧЁТНАЯ ЗАПИСЬ</p>
+  <h2 id="login-title">Войти в Quotverba</h2>
   {% if no_password %}
   <div class="flash error">Пароль администратора не задан. Укажите <code>ADMIN_PASSWORD</code> в файле <code>.env</code> и перезапустите приложение.</div>
   {% endif %}
@@ -16,5 +38,8 @@
     {% if testers %}<p class="help">Тестовый режим: войдите под своим именем с общим паролем тестировщиков. Имя будет видно у загруженных
       вами текстов, словарей и отзывов. Не удаляйте чужие тексты без договорённости — при удалении программа предупредит, кто их загрузил.</p>{% endif %}
   </form>
+  <div class="guest-registration-note"><strong>Регистрация — следующий этап</strong><p>Доступ после одобрения администратора, все инструменты и экспорт таблиц. Хранение данных — 14 дней. Почтовое подтверждение не потребуется.</p></div>
+</section>
+  </div>
 </div>
 {% endblock %}

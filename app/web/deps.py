@@ -49,7 +49,7 @@ def _asset_version() -> str:
     import hashlib
 
     h = hashlib.md5(__version__.encode())
-    for name in ("app.js", "app.css", "v2.css", "fonts.css", "charts_v2.js", "dash_v2.js"):
+    for name in ("app.js", "app.css", "v2.css", "fonts.css", "charts_v2.js", "dash_v2.js", "guest-preview.css", "guest-preview.mjs", "guest-rules.mjs"):
         f = TEMPLATES_DIR.parent / "static" / name
         if f.exists():
             h.update(f.read_bytes())

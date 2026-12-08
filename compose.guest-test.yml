@@ -1,0 +1,47 @@
+# Only for the UI preview. Never merge this file with docker-compose.yml.
+name: quotverba-guest-test
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: guest_preview
+      POSTGRES_PASSWORD: local-preview-db
+      POSTGRES_DB: guest_preview
+    volumes:
+      - guest_test_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U guest_preview -d guest_preview"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  web:
+    # Reuse installed dependencies; branch code is mounted read-only below.
+    # No build/pull/re-tag of the image used by the main server.
+    image: quotverba:latest
+    pull_policy: never
+    environment:
+      DATABASE_URL: postgresql+psycopg://guest_preview:local-preview-db@db:5432/guest_preview
+      SECRET_KEY: local-guest-preview-not-for-production-2026
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: preview-admin-only
+      TESTER_PASSWORD: ""
+      NLP_BACKEND: natasha
+      PROCESSING_MODE: full
+      NER_ON_INGEST: "false"
+      UI_DEFAULT: v2
+      WEB_WORKERS: "1"
+      HTTPS_ONLY: "0"
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: web
+    ports:
+      - "127.0.0.1:8001:8000"
+    volumes:
+      - ./app:/app/app:ro
+      - ./migrations:/app/migrations:ro
+      - ./alembic.ini:/app/alembic.ini:ro
+      - ./docs:/app/docs:ro
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  guest_test_pgdata:

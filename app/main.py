@@ -28,7 +28,7 @@ PUBLIC_PATHS = ("/login", "/static/", "/static-vendor/", "/healthz", "/favicon.i
 class AuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
-        if not path.startswith(PUBLIC_PATHS) and not request.session.get("user"):
+        if path != "/guest-preview" and not path.startswith(PUBLIC_PATHS) and not request.session.get("user"):
             if path.startswith("/api/") or path.startswith("/export/"):
                 return JSONResponse({"error": "Требуется вход"}, status_code=401)
             return RedirectResponse(f"/login?next={request.url.path}", status_code=303)

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Гостевая форма — макет{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/guest-preview.css?v={{ asset_version }}">{% endblock %}
+{% block content %}
+<div class="guest-shell" id="guest-preview">
+  <nav class="guest-top" aria-label="Навигация"><a href="/login">← Quotverba</a><span class="guest-badge">Макет гостевого режима</span></nav>
+  <header class="guest-heading"><p class="guest-eyebrow">ВАШ ПЕРВЫЙ КОРПУС</p><h1>Начните с текста</h1><p class="welcome-lead">Добавьте материалы и словари. Посмотрите, как будет устроен быстрый анализ без регистрации.</p></header>
+  <div class="guest-preview-note" role="note"><strong>Сейчас это проверка формы.</strong> Файлы читаются только в этой вкладке и не отправляются на сервер. Анализ, сохранение отзывов и регистрация пока не подключены.</div>
+  <noscript><p class="flash error">Для проверки формы включите JavaScript. Материалы не отправляются на сервер.</p></noscript>
+  <div class="guest-layout">
+    <form id="guest-form" onsubmit="return false" autocomplete="off">
+      <section class="panel" aria-labelledby="texts-heading">
+        <div class="guest-section-title"><h2 id="texts-heading"><span>01</span> Тексты</h2><output id="text-count">0 / 5</output></div>
+        <p class="help">Каждый текст — до 5000 слов. Для макета доступны TXT в UTF-8 и вставка текста.</p>
+        <label class="guest-upload" for="text-files"><strong>Выберите файлы TXT</strong><span>Можно выбрать несколько файлов · до 5 МБ каждый</span></label>
+        <input id="text-files" type="file" accept=".txt,text/plain" multiple aria-describedby="texts-heading">
+        <details class="guest-paste"><summary>Или вставьте текст вручную</summary>
+          <label for="text-title">Название текста</label><input id="text-title" type="text" maxlength="160" placeholder="Например, отрывок из рассказа">
+          <label for="text-body">Текст</label><textarea id="text-body" rows="7" placeholder="Вставьте текст для исследования…"></textarea>
+          <div class="guest-actions"><output id="draft-count">0 / 5000 слов</output><button id="add-text" type="button" class="secondary">Добавить текст</button></div>
+        </details>
+        <ul id="text-list" class="guest-materials" aria-label="Добавленные тексты"></ul>
+      </section>
+      <section class="panel" aria-labelledby="dicts-heading">
+        <div class="guest-section-title"><h2 id="dicts-heading"><span>02</span> Словари</h2><output id="dict-count">0 / 5</output></div>
+        <p class="help">До 20 слов в каждом словаре. Например, слова о природе, цвете или ощущениях. Словари необязательны для общего анализа текста.</p>
+        <label for="dict-title">Название словаря</label><input id="dict-title" type="text" maxlength="160" placeholder="Например, природа">
+        <label for="dict-body">Слова через запятую или с новой строки</label><textarea id="dict-body" rows="3" placeholder="лес, река, ветер, солнце"></textarea>
+        <div class="guest-actions"><label class="guest-file-label" for="dict-files">Или загрузите TXT<input id="dict-files" type="file" accept=".txt,text/plain" multiple></label><button id="add-dict" type="button" class="secondary">Добавить словарь</button></div>
+        <ul id="dict-list" class="guest-materials" aria-label="Добавленные словари"></ul>
+      </section>
+      <section class="panel" aria-labelledby="stop-heading">
+        <div class="guest-section-title"><h2 id="stop-heading"><span>03</span> Стоп-слова</h2><span class="help">Необязательно</span></div>
+        <label for="stopwords">Слова, которые нужно исключить из анализа</label><textarea id="stopwords" rows="3" placeholder="Например: и, в, на, это"></textarea><p class="help">Через запятую или с новой строки. Количество не ограничено.</p>
+      </section>
+      <div class="guest-expiry"><strong>Гостевые данные — только на время сессии</strong><p>В рабочем режиме материалы и результаты будут удаляться при завершении сессии или после 30 минут бездействия. Выполняющийся анализ не считается бездействием. В этом макете материалы очищаются из формы по тем же 30 минутам и при перезагрузке страницы.</p></div>
+      <label class="check guest-consent"><input id="guest-consent" type="checkbox">Я понимаю, что гостевые материалы временные и после завершения сессии восстановить их нельзя.</label>
+      <div id="guest-message" role="status" aria-live="polite" tabindex="-1"></div>
+      <div class="guest-actions"><button id="validate-materials" type="button">Проверить материалы</button><button id="clear-materials" type="button" class="secondary">Завершить и очистить</button></div>
+    </form>
+    <aside class="guest-sidebar">
+      <section class="panel"><p class="guest-eyebrow">ГОСТЕВОЙ ДОСТУП</p><h2>Что можно исследовать</h2><ul class="guest-benefits"><li>Общий анализ текста</li><li>Обзоры корпуса</li><li>Дашборды</li><li>Обратная связь</li></ul><p class="help">В макете эти инструменты ещё не запускаются.</p></section>
+      <section class="panel"><p class="guest-eyebrow">С ЛИЧНЫМ КАБИНЕТОМ</p><h2>Больше возможностей</h2><p>Все исследовательские инструменты, экспорт таблиц и хранение данных 14 дней.</p><p class="help">Регистрация с одобрением администратора появится на следующем этапе.</p><a href="/login">Уже есть доступ? Войти →</a></section>
+      <p class="help">Закрытие вкладки может не сразу завершить сессию в рабочем режиме. Для явного завершения используйте кнопку очистки.</p>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script type="module" src="/static/guest-preview.mjs?v={{ asset_version }}"></script>{% endblock %}

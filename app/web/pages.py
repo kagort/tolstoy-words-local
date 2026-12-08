@@ -53,6 +53,12 @@ def _int(v: str | None) -> int | None:
 # ------------------------------------------------------------------ вход
 
 
+@router.get("/guest-preview")
+def guest_preview(request: Request):
+    """Публичный макет: без авторизации, чтения базы и загрузки материалов на сервер."""
+    return render(request, "guest_preview.html", user=None)
+
+
 @router.get("/login")
 def login_form(request: Request, next: str = "/"):
     return render(request, "login.html", next=next, no_password=not settings.admin_password,
