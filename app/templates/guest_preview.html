@@ -1,17 +1,19 @@
-{% extends "base.html" %}
-{% block title %}Гостевая форма — макет{% endblock %}
+{% extends "base_v2.html" if guest_mode else "base.html" %}
+{% block title %}Гостевой режим{% if not guest_mode %} — макет{% endif %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/guest-preview.css?v={{ asset_version }}">{% endblock %}
 {% block content %}
-<div class="guest-shell" id="guest-preview">
-  <nav class="guest-top" aria-label="Навигация">{% include "_guest_brand.html" %}<span class="guest-badge">Предварительный просмотр</span></nav>
+<div class="guest-shell" id="guest-preview" data-live="{{ 'true' if guest_mode else 'false' }}" data-csrf="{{ guest_csrf or '' }}">
+  <nav class="guest-top" aria-label="Навигация">{% include "_guest_brand.html" %}<span class="guest-badge">{{ 'Гостевой доступ' if guest_mode else 'Предварительный просмотр' }}</span></nav>
   <header class="guest-heading"><h1>Гостевой режим</h1><p class="welcome-lead">Добавьте один текст или небольшую коллекцию. Для исследования тематической лексики добавьте словарь — список слов, употребление которых вы хотите изучить. Для общего анализа текста словарь необязателен.</p></header>
-  <div class="guest-preview-note" role="note"><strong>Сейчас это проверка формы.</strong> Файлы читаются только в этой вкладке и не отправляются на сервер. Анализ, сохранение отзывов и регистрация пока не подключены.</div>
+  {% if guest_mode %}<div class="guest-preview-note" role="note">Добавьте материалы и нажмите «Начать анализ». Тексты будут отправлены на сервер для обработки. Материалы и результаты доступны только в вашей гостевой сессии и не входят в обычные резервные копии.</div>
+  <section id="guest-results" class="panel" hidden><h2>Результаты</h2><p id="guest-jobs" role="status" aria-live="polite"></p><div id="guest-result-links" hidden><a class="btn" href="/guest/overview">Обзор и общий анализ</a> <a class="btn secondary" href="/guest/dashboard">Дашборд</a></div></section>
+  {% else %}<div class="guest-preview-note" role="note"><strong>Сейчас это проверка формы.</strong> Файлы читаются только в этой вкладке и не отправляются на сервер. Анализ, сохранение отзывов и регистрация пока не подключены.</div>{% endif %}
   <noscript><p class="flash error">Для проверки формы включите JavaScript. Материалы не отправляются на сервер.</p></noscript>
   <div class="guest-layout">
     <form id="guest-form" onsubmit="return false" autocomplete="off">
       <section class="panel" aria-labelledby="texts-heading">
         <div class="guest-section-title"><h2 id="texts-heading"><span>01</span> Тексты</h2><output id="text-count">0 / 5</output></div>
-        <p class="help">Каждый текст — до 5000 слов. Для макета доступны TXT в UTF-8 и вставка текста.</p>
+        <p class="help">Каждый текст — до 5000 слов. Доступны TXT в UTF-8 и вставка текста.</p>
         <label class="guest-upload" for="text-files"><strong>Выберите файлы TXT</strong><span>Можно выбрать несколько файлов · до 5 МБ каждый</span></label>
         <input id="text-files" type="file" accept=".txt,text/plain" multiple aria-describedby="texts-heading">
         <details class="guest-paste"><summary>Или вставьте текст вручную</summary>
@@ -33,13 +35,13 @@
         <div class="guest-section-title"><h2 id="stop-heading"><span>03</span> Стоп-слова</h2><span class="help">Необязательно</span></div>
         <label for="stopwords">Слова, которые нужно исключить из анализа</label><textarea id="stopwords" rows="3" placeholder="Например: и, в, на, это"></textarea><p class="help">Через запятую или с новой строки. Количество не ограничено.</p>
       </section>
-      <div class="guest-expiry"><strong>Гостевые данные — только на время сессии</strong><p>В рабочем режиме материалы и результаты будут удаляться при завершении сессии или после 30 минут бездействия. Выполняющийся анализ не считается бездействием. В этом макете материалы очищаются из формы по тем же 30 минутам и при перезагрузке страницы.</p></div>
+      <div class="guest-expiry"><strong>Гостевые данные — только на время сессии</strong><p>{% if guest_mode %}Материалы и результаты удаляются при завершении сессии или после 30 минут бездействия. Выполняющийся анализ не считается бездействием. После перезагрузки страницы отправленные материалы остаются доступны до конца сессии. Неотправленные черновики не сохраняются. При перезапуске временной базы гостевые данные теряются.{% else %}В рабочем режиме материалы и результаты будут удаляться при завершении сессии или после 30 минут бездействия. Выполняющийся анализ не считается бездействием. В этом макете материалы очищаются из формы по тем же 30 минутам и при перезагрузке страницы.{% endif %}</p></div>
       <label class="check guest-consent"><input id="guest-consent" type="checkbox">Я понимаю, что гостевые материалы временные и после завершения сессии восстановить их нельзя.</label>
       <div id="guest-message" role="status" aria-live="polite" tabindex="-1"></div>
-      <div class="guest-actions"><button id="validate-materials" type="button">Проверить материалы</button><button id="clear-materials" type="button" class="secondary">Завершить и очистить</button></div>
+      <div class="guest-actions"><button id="validate-materials" type="button">{{ 'Начать анализ' if guest_mode else 'Проверить материалы' }}</button><button id="clear-materials" type="button" class="secondary">Завершить и очистить</button></div>
     </form>
     <aside class="guest-sidebar">
-      <section class="panel"><p class="guest-eyebrow">ГОСТЕВОЙ ДОСТУП</p><h2>Что можно исследовать</h2><ul class="guest-benefits"><li>Общий анализ текста</li><li>Обзоры корпуса</li><li>Дашборды</li><li>Обратная связь</li></ul><p class="help">В макете эти инструменты ещё не запускаются.</p></section>
+      <section class="panel"><p class="guest-eyebrow">ГОСТЕВОЙ ДОСТУП</p><h2>Что можно исследовать</h2><ul class="guest-benefits"><li>Общий анализ текста</li><li>Обзоры корпуса</li><li>Дашборды</li><li>Обратная связь</li></ul><p class="help">{{ 'После анализа откройте обзор или дашборд. Отзыв можно отправить со страницы обзора.' if guest_mode else 'В макете эти инструменты ещё не запускаются.' }}</p></section>
       <section class="panel"><p class="guest-eyebrow">С ЛИЧНЫМ КАБИНЕТОМ</p><h2>Больше возможностей</h2><p>Все исследовательские инструменты, экспорт таблиц и хранение данных 14 дней.</p><p class="help">Регистрация с одобрением администратора появится на следующем этапе.</p><a href="/login">Уже есть доступ? Войти →</a></section>
       <p class="help">Закрытие вкладки может не сразу завершить сессию в рабочем режиме. Для явного завершения используйте кнопку очистки.</p>
     </aside>

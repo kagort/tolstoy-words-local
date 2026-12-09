@@ -1,6 +1,6 @@
-{% extends "base.html" %}
+{% extends "base_v2.html" if guest_mode else "base.html" %}
 {% block title %}Портрет: {{ doc.title }}{% endblock %}
-{% block head %}<script src="/static-vendor/plotly.min.js"></script>{% endblock %}
+{% block head %}<script src="/static-vendor/plotly.min.js"></script>{% if guest_mode %}<link rel="stylesheet" href="/static/guest-preview.css?v={{ asset_version }}">{% endif %}{% endblock %}
 {% macro bars(values, key='pct', label='label') %}
   <table class="small">
   {% for v in values %}
@@ -11,7 +11,7 @@
   </table>
 {% endmacro %}
 {% block content %}
-<p><a href="/texts/{{ doc.id }}">← Карточка текста</a></p>
+{% if guest_mode %}{% include "_guest_nav.html" %}{% else %}<p><a href="/texts/{{ doc.id }}">← Карточка текста</a></p>{% endif %}
 <h1>Статистический портрет: «{{ doc.title }}»</h1>
 <p class="muted">{{ doc.author or '' }}{{ ', ' ~ doc.years if doc.years }}{{ ', ' ~ doc.genre if doc.genre }} · конвейер: {{ doc.pipeline_version }}</p>
 
@@ -20,8 +20,8 @@
 {% else %}
 <div class="row" style="margin-bottom:12px">
   <div class="muted small">Все показатели считаются по словоупотреблениям (без знаков препинания) и леммам. Наведите на <span style="border-bottom:1px dotted">подчёркнутый</span> термин — появится пояснение.</div>
-  <div class="shrink">Скачать: <a href="/export/text/{{ doc.id }}/stats.xlsx">XLSX</a> · <a href="/export/text/{{ doc.id }}/stats.json">JSON</a> ·
-    <a href="?refresh=1" title="пересчитать статистику">пересчитать</a></div>
+  {% if not guest_mode %}<div class="shrink">Скачать: <a href="/export/text/{{ doc.id }}/stats.xlsx">XLSX</a> · <a href="/export/text/{{ doc.id }}/stats.json">JSON</a> ·
+    <a href="?refresh=1" title="пересчитать статистику">пересчитать</a></div>{% endif %}
 </div>
 
 {% set sz, lx, sx, mo, rd = st.size, st.lexical, st.syntax, st.morphology, st.readability %}
@@ -63,10 +63,10 @@
 
 <h2 id="freq">Частотный словарь</h2>
 <form method="get" action="#freq" class="panel row">
-  <div><label>Стоп-слова <a href="/stopwords" class="small">(списки)</a></label>
+  <div><label>Стоп-слова <a href="{{ '/guest' if guest_mode else '/stopwords' }}" class="small">(списки)</a></label>
     <select name="stop" onchange="this.form.submit()">{% for o in stop_options %}<option value="{{ o.value }}" {{ 'selected' if o.value == stop }}>{{ o.label }}</option>{% endfor %}</select></div>
   <div class="muted small">Стоп-слова скрываются только из частотных списков ниже; остальные показатели считаются по всему тексту.</div>
-  <div class="shrink small">Скачать: <a href="/export/text/{{ doc.id }}/stats.xlsx{{ '?stop=' ~ stop if stop }}">XLSX</a></div>
+  {% if not guest_mode %}<div class="shrink small">Скачать: <a href="/export/text/{{ doc.id }}/stats.xlsx{{ '?stop=' ~ stop if stop }}">XLSX</a></div>{% endif %}
 </form>
 <div class="panel"><h3 style="margin-top:0">30 самых частых лемм ({{ 'без стоп-слов' if stop else 'все части речи' }})</h3><div id="ch-top" class="chart" style="min-height:620px"></div></div>
 <div class="grid cols-2">
@@ -112,7 +112,7 @@
 {% if st.levels and st.levels.fast %}
 <p class="help">Синтаксические показатели посчитаны по смешанному разбору: точный разбор — {{ st.levels.precise }} предложений (со словами словарей),
   предварительный (быстрым парсером) — {{ st.levels.fast }}. Для сравнения текстов между собой этого обычно достаточно;
-  для публикации нажмите «Точный разбор всего текста» в <a href="/texts/{{ doc.id }}">карточке текста</a>.</p>
+  {% if guest_mode %}точный разбор всего текста доступен после регистрации.{% else %}для публикации нажмите «Точный разбор всего текста» в <a href="/texts/{{ doc.id }}">карточке текста</a>.{% endif %}</p>
 {% endif %}
 <div class="grid cols-2">
   <div class="panel">

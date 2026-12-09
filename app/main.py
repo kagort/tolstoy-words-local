@@ -16,7 +16,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app import __version__
 from app.config import settings
 from app.models import CURRENT_USER
-from app.web import export, pages
+from app.web import export, guest, pages
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger(__name__)
@@ -28,13 +28,21 @@ PUBLIC_PATHS = ("/login", "/static/", "/static-vendor/", "/healthz", "/favicon.i
 class AuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
-        if path != "/guest-preview" and not path.startswith(PUBLIC_PATHS) and not request.session.get("user"):
+        guest_path = path == "/guest" or path.startswith("/guest/")
+        public = path == "/guest-preview" or path.startswith(PUBLIC_PATHS) or path == "/static-vendor/plotly.min.js"
+        public = public or (request.method == "GET" and path.startswith("/help/term/"))
+        if not guest_path and not public and not request.session.get("user"):
+            if request.session.get("guest_id"):
+                return JSONResponse({"error": "Этот инструмент доступен после регистрации и одобрения. Гостевые материалы: /guest"}, status_code=403)
             if path.startswith("/api/") or path.startswith("/export/"):
                 return JSONResponse({"error": "Требуется вход"}, status_code=401)
             return RedirectResponse(f"/login?next={request.url.path}", status_code=303)
         token = CURRENT_USER.set(request.session.get("user"))  # «кто загрузил» у новых текстов, корпусов, словарей
         try:
-            return await call_next(request)
+            response = await call_next(request)
+            if guest_path:
+                response.headers["Cache-Control"] = "no-store"
+            return response
         finally:
             CURRENT_USER.reset(token)
 
@@ -63,6 +71,7 @@ def create_app() -> FastAPI:
         return {"status": "ok", "version": __version__}
 
     app.include_router(pages.router)
+    app.include_router(guest.router)
     app.include_router(export.router)
     return app
 

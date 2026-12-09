@@ -68,7 +68,7 @@ try {
   }
   await send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false});
   await navigate('/login'); await screenshot('welcome-desktop.png');
-  assert.ok(await evaluate(`Boolean(document.querySelector("a[href='/guest-preview']"))`));
+  assert.ok(await evaluate(`Boolean(document.querySelector("a[href='/guest-preview'],a[href='/guest']"))`));
   await send('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 1, mobile: true});
   assert.ok(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'No welcome mobile overflow');
   await screenshot('welcome-mobile.png');

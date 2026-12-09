@@ -1,0 +1,11 @@
+{% extends "base_v2.html" %}
+{% block title %}Гостевой дашборд{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/guest-preview.css?v={{ asset_version }}"><script src="/static-vendor/plotly.min.js"></script><script src="/static/dash_v2.js?v={{ asset_version }}"></script>{% endblock %}
+{% block content %}
+{% include "_guest_nav.html" %}
+{% if busy %}<p class="flash">Анализ ещё выполняется. Данные дашборда пока неполные; обновите страницу после завершения анализа.</p>{% endif %}
+<form class="panel" method="get"><label for="dashboard-dict">Словарь</label>
+{% for k, v in sel_pairs %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+<select id="dashboard-dict" name="dictionary_id">{% for d in dictionaries %}<option value="{{ d.id }}" {{ 'selected' if d.id == dict_id }}>{{ d.name }}</option>{% endfor %}</select><p><button>Показать</button></p></form>
+{% include "_dashboard_v2_body.html" if dash.v2 else "_dashboard_body.html" %}
+{% endblock %}

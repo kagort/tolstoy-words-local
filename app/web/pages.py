@@ -62,7 +62,7 @@ def guest_preview(request: Request):
 @router.get("/login")
 def login_form(request: Request, next: str = "/"):
     return render(request, "login.html", next=next, no_password=not settings.admin_password,
-                  testers=bool(settings.tester_password))
+                  testers=bool(settings.tester_password), guest_enabled=bool(settings.guest_database_url))
 
 
 @router.post("/login")

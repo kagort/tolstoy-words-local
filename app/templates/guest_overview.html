@@ -1,0 +1,18 @@
+{% extends "base_v2.html" %}
+{% block title %}Гостевой обзор{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/guest-preview.css?v={{ asset_version }}">{% endblock %}
+{% block content %}
+{% include "_guest_nav.html" %}
+<h1>Обзор гостевых текстов</h1>
+{% if busy %}<p class="flash">Анализ выполняется. Дождитесь завершения на странице материалов, затем обновите обзор.</p>{% endif %}
+<section class="panel table-scroll"><h2>Тексты</h2>
+<table><tr><th>Название</th><th>Статус</th><th>Слов</th><th>Предложений</th><th>Результаты</th></tr>
+{% for t in texts %}<tr><td>{{ t.title }}</td><td>{{ STATUS_LABELS.get(t.status, t.status) }}</td><td>{{ t.n_words }}</td><td>{{ t.n_sentences }}</td><td>{% if t.status == 'ready' %}<a href="/guest/texts/{{ t.id }}/stats">Общий анализ</a> · <a href="/guest/dashboard?texts={{ t.id }}">Дашборд</a>{% endif %}</td></tr>
+{% else %}<tr><td colspan="5">Добавьте тексты на странице материалов.</td></tr>{% endfor %}</table></section>
+<section class="panel"><h2>Тематическая лексика</h2>
+<form method="get"><label for="overview-dict">Словарь</label><select id="overview-dict" name="dictionary_id">{% for d in dictionaries %}<option value="{{ d.id }}" {{ 'selected' if d.id == dict_id }}>{{ d.name }}</option>{% endfor %}</select><p><button>Показать</button></p></form>
+{% if freq %}<div class="table-scroll"><table><tr><th>Слово</th><th>Вхождений</th><th>На миллион слов</th><th>Текстов</th></tr>{% for r in freq.rows %}<tr><td>{{ r.word }}</td><td>{{ r.count }}</td><td>{{ r.ipm }}</td><td>{{ r.texts }}</td></tr>{% endfor %}</table></div>
+{% else %}<p>Словарь необязателен для общего анализа. Добавьте его для исследования тематической лексики.</p>{% endif %}
+</section>
+<section class="panel"><h2>Отзыв о программе</h2><p class="help">Отзыв сохранится после завершения сессии. Гостевые тексты автоматически к нему не прикрепляются.</p><form id="guest-feedback"><label for="guest-feedback-text">Что вы заметили?</label><textarea id="guest-feedback-text" maxlength="10000" required></textarea><p><button>Отправить отзыв</button></p><p id="guest-feedback-message" role="status"></p></form></section>
+{% endblock %}

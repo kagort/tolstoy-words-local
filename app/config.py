@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     # интерфейс по умолчанию: v2 — новый (боковое меню, токены DESIGN_TOKENS.md), classic — прежний (откат: UI_DEFAULT=classic);
     # каждый пользователь может переключить у себя (ссылка внизу страницы, cookie qv_ui)
     ui_default: str = "v2"
+    # Temporary guest storage must be a different database; empty disables guest access.
+    guest_database_url: str = ""
     # часовой пояс для дат на страницах и в выгрузках (база хранит время с поясом, показывается в этом)
     timezone: str = "Europe/Moscow"
 

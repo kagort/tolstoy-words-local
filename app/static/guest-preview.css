@@ -40,6 +40,7 @@
 #guest-message:not(:empty) { padding:14px; border:1px solid var(--border); margin:16px 0; white-space:pre-line; }
 #guest-message[data-error="true"] { color:var(--err); background:var(--err-soft); }
 .guest-shell textarea { resize:vertical; }
+#guest-jobs { white-space:pre-line; }
 .guest-shell :focus-visible,.welcome-shell :focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
 @media(max-width:760px) {
   .welcome-options,.guest-layout,.welcome-steps { grid-template-columns:1fr; }
