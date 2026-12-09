@@ -15,7 +15,7 @@ def main():
     client = urllib.request.build_opener(
         urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
     )
-    for path, marker in [("/login", "Посмотреть гостевую форму"), ("/guest-preview", "Начните с текста")]:
+    for path, marker in [("/login", "инструмент для корпусных исследований"), ("/guest-preview", "Гостевой режим")]:
         with client.open(base + path, timeout=15) as response:
             assert response.status == 200
             assert marker in response.read().decode("utf-8"), path

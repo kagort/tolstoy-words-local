@@ -3,8 +3,8 @@
 {% block head %}<link rel="stylesheet" href="/static/guest-preview.css?v={{ asset_version }}">{% endblock %}
 {% block content %}
 <div class="guest-shell" id="guest-preview">
-  <nav class="guest-top" aria-label="Навигация"><a href="/login">← Quotverba</a><span class="guest-badge">Макет гостевого режима</span></nav>
-  <header class="guest-heading"><p class="guest-eyebrow">ВАШ ПЕРВЫЙ КОРПУС</p><h1>Начните с текста</h1><p class="welcome-lead">Добавьте материалы и словари. Посмотрите, как будет устроен быстрый анализ без регистрации.</p></header>
+  <nav class="guest-top" aria-label="Навигация">{% include "_guest_brand.html" %}<span class="guest-badge">Предварительный просмотр</span></nav>
+  <header class="guest-heading"><h1>Гостевой режим</h1><p class="welcome-lead">Добавьте один текст или небольшую коллекцию. Для исследования тематической лексики добавьте словарь — список слов, употребление которых вы хотите изучить. Для общего анализа текста словарь необязателен.</p></header>
   <div class="guest-preview-note" role="note"><strong>Сейчас это проверка формы.</strong> Файлы читаются только в этой вкладке и не отправляются на сервер. Анализ, сохранение отзывов и регистрация пока не подключены.</div>
   <noscript><p class="flash error">Для проверки формы включите JavaScript. Материалы не отправляются на сервер.</p></noscript>
   <div class="guest-layout">
@@ -23,7 +23,7 @@
       </section>
       <section class="panel" aria-labelledby="dicts-heading">
         <div class="guest-section-title"><h2 id="dicts-heading"><span>02</span> Словари</h2><output id="dict-count">0 / 5</output></div>
-        <p class="help">До 20 слов в каждом словаре. Например, слова о природе, цвете или ощущениях. Словари необязательны для общего анализа текста.</p>
+        <p class="help">Словарь исследования — это список слов, употребление которых вы хотите изучить. До 20 слов в каждом словаре: например, о природе, цвете или ощущениях.</p>
         <label for="dict-title">Название словаря</label><input id="dict-title" type="text" maxlength="160" placeholder="Например, природа">
         <label for="dict-body">Слова через запятую или с новой строки</label><textarea id="dict-body" rows="3" placeholder="лес, река, ветер, солнце"></textarea>
         <div class="guest-actions"><label class="guest-file-label" for="dict-files">Или загрузите TXT<input id="dict-files" type="file" accept=".txt,text/plain" multiple></label><button id="add-dict" type="button" class="secondary">Добавить словарь</button></div>
