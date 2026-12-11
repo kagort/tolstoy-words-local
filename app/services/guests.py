@@ -12,13 +12,19 @@ from sqlalchemy import create_engine, delete, func, select, text, update
 from sqlalchemy.engine import make_url
 
 from app.config import settings
-from app.db import Base, GUEST_DATABASE, SessionLocal
+from app.db import Base, SessionLocal, workspace_database
 from app.models import Dictionary, Job, StopList, TextDoc
 
 IDLE = timedelta(minutes=30)
 WORD = re.compile(r"[^\W_]+(?:[-’'][^\W_]+)*", re.UNICODE)
 SID = re.compile(r"[0-9a-f]{32}\Z")
 ACTIVE = ("queued", "running")
+TEXT_LIMIT = 10000
+SESSION_TEXT_LIMIT = 5
+SESSION_WORD_LIMIT = 25000
+DICTIONARY_LIMIT = 20
+SESSION_DICTIONARY_LIMIT = 5
+MATERIAL_STOP_LIST = "Гостевые стоп-слова"
 
 
 def now():
@@ -66,13 +72,8 @@ def lock_key(sid):
     return int(sid[:15], 16) + 1
 
 
-@contextmanager
 def database(sid):
-    token = GUEST_DATABASE.set((guest_engine(), schema_name(sid)))
-    try:
-        yield
-    finally:
-        GUEST_DATABASE.reset(token)
+    return workspace_database(guest_engine(), schema_name(sid), guest=True)
 
 
 @contextmanager
@@ -93,20 +94,27 @@ def has_jobs(db):
 
 
 @contextmanager
-def access(sid, *, touch=True):
-    """The row lock serializes mutations; shared advisory lock prevents concurrent DROP."""
+def lease(sid, *, touch=True):
+    """Keep the session schema alive and serialize web requests for this guest."""
     schema_name(sid)
-    with shared_lock(sid) as control, database(sid):
+    with shared_lock(sid) as control:
         row = control.execute(text("SELECT * FROM public.guest_sessions WHERE id=:sid FOR UPDATE"), {"sid": sid}).mappings().first()
         if not row or row["closing"]:
             raise HTTPException(410, "Гостевая сессия завершена. Начните заново.")
-        with SessionLocal() as db:
-            if row["last_activity"] + IDLE <= now() and not has_jobs(db):
-                raise HTTPException(410, "Прошло 30 минут бездействия. Начните новую сессию.")
-            if touch:
-                control.execute(text("UPDATE public.guest_sessions SET last_activity=now() WHERE id=:sid"), {"sid": sid})
-            yield db, control
-            control.commit()
+        if row["last_activity"] + IDLE <= now():
+            with database(sid), SessionLocal() as db:
+                if not has_jobs(db):
+                    raise HTTPException(410, "Прошло 30 минут бездействия. Начните новую сессию.")
+        if touch:
+            control.execute(text("UPDATE public.guest_sessions SET last_activity=now() WHERE id=:sid"), {"sid": sid})
+        yield control
+        control.commit()
+
+
+@contextmanager
+def access(sid, *, touch=True):
+    with lease(sid, touch=touch) as control, database(sid), SessionLocal() as db:
+        yield db, control
 
 
 def create():
@@ -176,7 +184,7 @@ def state(db):
     texts = list(db.scalars(select(TextDoc).order_by(TextDoc.id)))
     dictionaries = list(db.scalars(select(Dictionary).order_by(Dictionary.id)))
     jobs = list(db.scalars(select(Job).where(Job.status.in_((*ACTIVE, "error"))).order_by(Job.id)))
-    stop = db.scalar(select(StopList))
+    stop = material_stop_list(db)
     return {
         "texts": [{"id": t.id, "title": t.title, "count": len(words(t.raw_text)), "status": t.status} for t in texts],
         "dictionaries": [{"id": d.id, "title": d.name, "count": len(d.entries)} for d in dictionaries],
@@ -188,46 +196,73 @@ def state(db):
     }
 
 
+def material_stop_list(db):
+    return db.scalar(select(StopList).where(StopList.name == MATERIAL_STOP_LIST))
+
+
+def check_material_capacity(db, text_counts, dictionary_count, *, require_idle=True):
+    if require_idle and has_jobs(db):
+        raise HTTPException(409, "Дождитесь завершения текущего анализа")
+    if text_counts:
+        existing = list(db.scalars(select(TextDoc.raw_text)))
+        if len(existing) + len(text_counts) > SESSION_TEXT_LIMIT:
+            raise HTTPException(422, "Допустимо не больше 5 текстов за сессию")
+        if sum(len(words(value)) for value in existing) + sum(text_counts) > SESSION_WORD_LIMIT:
+            raise HTTPException(422, f"Суммарный объём гостевых текстов не должен превышать {SESSION_WORD_LIMIT} слов")
+    if dictionary_count:
+        count = db.scalar(select(func.count()).select_from(Dictionary))
+        if count + dictionary_count > SESSION_DICTIONARY_LIMIT:
+            raise HTTPException(422, "Допустимо не больше 5 словарей за сессию")
+
+
+def validate_text(body, title, word_limit):
+    if "\x00" in body or "\x00" in title or len(body.encode("utf-8")) > 5 * 1024 * 1024:
+        raise HTTPException(422, "Текст должен быть в UTF-8, без нулевых символов, размером до 5 МБ")
+    count = len(words(body))
+    if not 1 <= count <= word_limit:
+        raise HTTPException(422, f"Каждый текст должен содержать от 1 до {word_limit} слов")
+    return count
+
+
+def dictionary_words(body, title=""):
+    entries = unique_words(body)
+    if "\x00" in title or "\x00" in body:
+        raise HTTPException(422, "Удалите нулевые символы из словаря")
+    if not 1 <= len(entries) <= DICTIONARY_LIMIT:
+        raise HTTPException(422, "Каждый словарь должен содержать от 1 до 20 уникальных слов")
+    if any(len(word) > 255 for word in entries):
+        raise HTTPException(422, "Слово словаря слишком длинное (максимум 255 символов)")
+    return entries
+
+
 def add_materials(db, payload):
     from app.services.dictionaries import create_dictionary
     from app.services.ingest import create_text
 
-    if has_jobs(db):
-        raise HTTPException(409, "Дождитесь завершения текущего анализа")
-    for model, items, limit in ((TextDoc, payload.texts, 5), (Dictionary, payload.dictionaries, 5)):
-        count = db.scalar(select(func.count()).select_from(model))
-        if count + len(items) > limit:
-            raise HTTPException(422, "Допустимо не больше 5 текстов и 5 словарей за сессию")
     # Validate every item before writing anything; API requests cannot bypass the browser limits.
-    for item in payload.texts:
-        if "\x00" in item.body or "\x00" in item.title or len(item.body.encode("utf-8")) > 5 * 1024 * 1024:
-            raise HTTPException(422, "Текст должен быть в UTF-8, без нулевых символов, размером до 5 МБ")
-        n = len(words(item.body))
-        if not 1 <= n <= 5000:
-            raise HTTPException(422, "Каждый текст должен содержать от 1 до 5000 слов")
-    for item in payload.dictionaries:
-        if "\x00" in item.title or "\x00" in item.body:
-            raise HTTPException(422, "Удалите нулевые символы из словаря")
-        if not 1 <= len(unique_words(item.body)) <= 20:
-            raise HTTPException(422, "Каждый словарь должен содержать от 1 до 20 уникальных слов")
-        if any(len(w) > 255 for w in unique_words(item.body)):
-            raise HTTPException(422, "Слово словаря слишком длинное (максимум 255 символов)")
+    text_counts = [validate_text(item.body, item.title, TEXT_LIMIT) for item in payload.texts]
+    entries = [dictionary_words(item.body, item.title) for item in payload.dictionaries]
+    if payload.stopwords is not None and "\x00" in payload.stopwords:
+        raise HTTPException(422, "Удалите нулевые символы из стоп-слов")
+    check_material_capacity(db, text_counts, len(entries))
     existing = set(db.scalars(select(Dictionary.name)))
-    for item in payload.dictionaries:
+    for item, surfaces in zip(payload.dictionaries, entries):
         name = item.title.strip() or "Словарь"
         base, number = name, 2
         while name in existing:
             name = f"{base} ({number})"
             number += 1
         existing.add(name)
-        create_dictionary(db, name, [{"surface": w} for w in unique_words(item.body)], settings={"no_categories": True})
+        create_dictionary(db, name, [{"surface": word} for word in surfaces], settings={"no_categories": True})
     for item in payload.texts:
         create_text(db, filename="guest.txt", data=item.body.encode("utf-8"), title=item.title or "Текст")
-    stop = db.scalar(select(StopList))
-    if stop is None:
-        stop = StopList(name="Гостевые стоп-слова")
-        db.add(stop)
-    stop.words = unique_words(payload.stopwords)
+    if payload.stopwords is not None:
+        stop = material_stop_list(db)
+        if stop is None and payload.stopwords.strip():
+            stop = StopList(name=MATERIAL_STOP_LIST)
+            db.add(stop)
+        if stop is not None:
+            stop.words = unique_words(payload.stopwords)
     db.commit()
 
 

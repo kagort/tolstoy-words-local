@@ -7,6 +7,7 @@
   import-dictionary ФАЙЛ --name ИМЯ    загрузить словарь
   seed-demo                            демо: 3 текста из data/raw + словарь запахов
   run-jobs                             выполнить задачи из очереди и выйти
+  create-account ЛОГИН                 создать одобренную учётную запись с личными данными
   check-nlp ["предложение"]            проверить, что парсер работает (печатает разбор и связи)
   bench-parse [--text-id N] [--sentences 400] [--threads 1,2,4] [--batch 64,256]
         замер скорости разбора (слов в секунду) при разных настройках и проверка, что разбор не меняется
@@ -153,6 +154,8 @@ def main() -> None:
     sub.add_parser("seed-demo")
     sub.add_parser("download-models")
     sub.add_parser("run-jobs")
+    account_parser = sub.add_parser("create-account")
+    account_parser.add_argument("username")
     p3 = sub.add_parser("check-nlp")
     p3.add_argument("sentence", nargs="?", default="Сладкий запах сирени, который шёл из сада, наполнял комнату и кружил голову.")
     p4 = sub.add_parser("bench-parse")
@@ -192,6 +195,19 @@ def main() -> None:
             bench(s, a.text_id, a.sentences, ints(a.threads), ints(a.batch), [b for b in a.backend.split(",") if b] or None)
     elif a.cmd == "run-jobs":
         print(f"Выполнено задач: {run_pending()}")
+    elif a.cmd == "create-account":
+        from getpass import getpass
+
+        from app.services.accounts import create
+
+        password = getpass("Пароль (не менее 12 символов): ")
+        if password != getpass("Повторите пароль: "):
+            raise SystemExit("Пароли не совпадают")
+        try:
+            create(a.username, password)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        print(f"Учётная запись «{a.username}» создана")
 
 
 if __name__ == "__main__":

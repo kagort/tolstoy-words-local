@@ -46,7 +46,7 @@
     <p class="row">
       {% if doc.status == 'ready' %}<a class="btn" href="/texts/{{ doc.id }}/stats">{{ icon('chart') }}Статистический портрет</a>
         <a class="btn secondary" href="/dashboard?texts={{ doc.id }}" title="обзор текста на одной странице: словарь, ключевые слова, персонажи, места">Дашборд</a>{% endif %}
-      <a class="btn secondary" href="/export/text/{{ doc.id }}.conllu">Скачать разметку (CoNLL-U)</a>
+{% if not workspace_guest %}      <a class="btn secondary" href="/export/text/{{ doc.id }}.conllu">Скачать разметку (CoNLL-U)</a>{% endif %}
       {% if levels and levels.fast and doc.status == 'ready' %}
       <form class="inline shrink" method="post" action="/texts/{{ doc.id }}/precise" title="разобрать основным парсером все предложения — точнее портрет и структура, но долго">
         <button class="secondary" type="submit" {{ 'disabled' if precise_pending }}>{{ 'Точный разбор в очереди…' if precise_pending else 'Точный разбор всего текста (' ~ levels.fast ~ ' предл.)' }}</button></form>

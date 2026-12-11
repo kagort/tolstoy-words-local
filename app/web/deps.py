@@ -154,7 +154,9 @@ def owner_note(obj, user: str | None, what: str = "Этот текст загр�
 
 def render(request: Request, name: str, **ctx):
     ctx.setdefault("user", request.session.get("user"))
-    if ctx["user"]:
+    ctx.setdefault("workspace_guest", getattr(request.state, "workspace_guest", False) and not ctx.get("guest_mode"))
+    ctx.setdefault("admin", is_admin(request))
+    if ctx["admin"]:
         ctx.setdefault("feedback_new", _feedback_new())
     ctx["flashes"] = pop_flash(request)
     ctx["request"] = request
@@ -163,3 +165,8 @@ def render(request: Request, name: str, **ctx):
 
 def current_user(request: Request) -> str | None:
     return request.session.get("user")
+
+
+def is_admin(request: Request) -> bool:
+    user = current_user(request)
+    return bool(user and user == settings.admin_username)

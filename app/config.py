@@ -20,8 +20,7 @@ class Settings(BaseSettings):
     secret_key: str = "change-me"
     admin_username: str = "admin"
     admin_password: str = ""
-    # общий пароль тестировщиков (пусто — вход только администратора): с ним входят под своим именем (любое имя),
-    # имя сохраняется у загруженных текстов, корпусов, словарей и у отзывов
+    # Совместимость с существующими .env. Для входа используются индивидуальные учётные записи.
     tester_password: str = ""
     upload_max_mb: int = 50
     site_title: str = "Quotverba"

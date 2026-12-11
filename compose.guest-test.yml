@@ -72,5 +72,14 @@ services:
         condition: service_healthy
       web:
         condition: service_started
+  worker:
+    image: quotverba:latest
+    pull_policy: never
+    environment: *guest-environment
+    command: worker
+    volumes: *guest-code
+    depends_on:
+      web:
+        condition: service_started
 volumes:
   guest_test_pgdata:

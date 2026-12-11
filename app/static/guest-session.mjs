@@ -22,21 +22,32 @@ if (nav) {
     try { await post('end'); active = false; location.replace('/guest'); }
     catch (error) { message.textContent = error.message; }
   });
-  const feedback = document.getElementById('guest-feedback');
-  feedback?.addEventListener('submit', async event => {
-    event.preventDefault();
-    const result = document.getElementById('guest-feedback-message');
-    try {
-      await post('feedback', {text: document.getElementById('guest-feedback-text').value});
-      feedback.reset(); result.textContent = 'Спасибо! Отзыв сохранён.';
-    } catch (error) { result.textContent = error.message; }
-  });
   async function check() {
     try {
       const response = await fetch('/guest/status', {cache: 'no-store'});
       if (response.status === 410 || (response.ok && !(await response.json()).active)) location.replace('/guest');
     } catch { message.textContent = 'Нет связи с сервером. Проверьте подключение.'; }
   }
+  setInterval(check, 10000);
+  window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+}
+
+const workspace = document.body.dataset.workspaceGuest;
+if (workspace !== undefined) {
+  let lastSent = Date.now();
+  async function check(activelyUsed = false) {
+    try {
+      const response = activelyUsed
+        ? await fetch('/guest/activity', {method: 'POST', headers: {'X-Guest-CSRF': workspace}})
+        : await fetch('/guest/alive', {cache: 'no-store'});
+      if (response.status === 410) location.replace('/login');
+    } catch { /* The next activity or poll can retry. */ }
+  }
+  for (const name of ['pointerdown', 'keydown', 'scroll']) document.addEventListener(name, () => {
+    if (Date.now() - lastSent < 30000) return;
+    lastSent = Date.now();
+    check(true);
+  }, {passive: true});
   setInterval(check, 10000);
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 }

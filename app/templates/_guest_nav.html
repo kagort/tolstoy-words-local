@@ -1,9 +1,16 @@
 <nav class="guest-top panel" aria-label="Гостевой режим" data-guest-session data-csrf="{{ guest_csrf }}">
   {% include "_guest_brand.html" %}
-  <a href="/guest">Материалы</a><a href="/guest/overview">Обзор</a><a href="/guest/dashboard">Дашборд</a>
+  <a href="/guest">Материалы</a>
+  <a href="/guest/overview">Обзор и анализ</a>
+  <a href="/analysis/quick">Быстрый анализ</a>
+  <a href="/guest/dashboard">Дашборд</a>
+  <a href="/guest/analysis?tab=geo">География</a>
+  <a href="/guest/analysis?tab=entities">Имена собственные</a>
+  <a href="/guest/analysis?tab=profile">Портрет слова</a>
+  <a href="/guest/stopwords">Стоп-слова</a>
   <button type="button" class="secondary small" data-theme-cycle>Сменить тему</button>
   <button type="button" class="secondary" data-guest-end>Завершить и удалить данные</button>
 </nav>
-<p class="help">Гостевая сессия · до 5 текстов по 5000 слов, 5 словарей по 20 слов · данные удаляются после 30 минут бездействия. Выполняющийся анализ продлевает сессию. Экспорт и остальные инструменты доступны после одобрения регистрации.</p>
+<p class="help">Гостевая сессия · до 5 текстов суммарно до 25 000 слов, до 5 словарей по 20 слов. После 30 минут бездействия данные удаляются. Выполняющийся анализ продлевает сессию.</p>
 <p id="guest-session-message" role="status" aria-live="polite"></p>
 <script type="module" src="/static/guest-session.mjs?v={{ asset_version }}"></script>

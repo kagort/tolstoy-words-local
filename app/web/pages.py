@@ -61,32 +61,52 @@ def guest_preview(request: Request):
 
 @router.get("/login")
 def login_form(request: Request, next: str = "/"):
+    from app.web.guest import prepare_csrf
+
     return render(request, "login.html", next=next, no_password=not settings.admin_password,
-                  testers=bool(settings.tester_password), guest_enabled=bool(settings.guest_database_url))
+                  guest_enabled=bool(settings.guest_database_url),
+                  guest_csrf=prepare_csrf(request), workspace_guest=False)
 
 
 @router.post("/login")
 def login(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("/")):
+    from app.services import accounts
+
     def same(a: str, b: str) -> bool:  # сравнение без утечки по времени; байты — чтобы работала кириллица
         return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
 
-    name = " ".join(username.split())[:60]
+    name = " ".join(username.split())
     ok_admin = (bool(settings.admin_password) and same(name, settings.admin_username)
                 and same(password, settings.admin_password))
-    # тестировщики: любое имя + общий пароль TESTER_PASSWORD (имя администратора с этим паролем не подходит)
-    ok_tester = (bool(settings.tester_password) and bool(name) and not same(name.lower(), settings.admin_username.lower())
-                 and same(password, settings.tester_password))
-    if ok_admin or ok_tester:
+    account = accounts.authenticate(name, password) if not ok_admin else None
+    if ok_admin or account:
+        from app.services.guests import finish
+
+        guest_id = request.session.pop("guest_id", None)
+        if guest_id:
+            finish(guest_id)
+        request.session.pop("account_id", None)
+        if account:
+            request.session["account_id"], name = account
         request.session["user"] = name
-        return redirect(next if next.startswith("/") and not next.startswith("//") else "/")
+        response = redirect(next if next.startswith("/") and not next.startswith("//") else "/")
+        response.delete_cookie("qv_sel")
+        return response
     flash(request, "Неверный логин или пароль", "error")
     return redirect(f"/login?next={next}")
 
 
 @router.post("/logout")
 def logout(request: Request):
+    from app.services.guests import finish
+
+    guest_id = request.session.get("guest_id")
+    if guest_id:
+        finish(guest_id)
     request.session.clear()
-    return redirect("/login")
+    response = redirect("/login")
+    response.delete_cookie("qv_sel")
+    return response
 
 
 @router.get("/ui/{mode}")
@@ -135,8 +155,9 @@ def texts_list(request: Request, corpus_id: str | None = None, db: Session = Dep
     texts = list(db.scalars(q))
     corpora = list(db.scalars(select(Corpus).order_by(Corpus.name)))
     n_no_corpus = db.scalar(select(func.count()).select_from(TextDoc).where(~TextDoc.corpora.any())) or 0
+    max_mb = min(settings.upload_max_mb, 5) if getattr(request.state, "workspace_guest", False) else settings.upload_max_mb
     return render(request, "texts.html", texts=texts, corpora=corpora, corpus_id="none" if no_corpus else cid,
-                  n_no_corpus=n_no_corpus, max_mb=settings.upload_max_mb)
+                  n_no_corpus=n_no_corpus, max_mb=max_mb)
 
 
 @router.post("/texts/upload")
@@ -186,7 +207,8 @@ async def texts_upload(
     rep = run_batch(db, uploads, meta_upload=meta_upload, per_file=per_file, corpus_ids=cids,
                     common={"author": author.strip(), "years": years.strip(), "genre": genre.strip(), "source_type": source_type,
                             "generator": generator.strip()},
-                    by_author=bool(by_author), skip_existing=bool(skip_existing), max_mb=settings.upload_max_mb)
+                    by_author=bool(by_author), skip_existing=bool(skip_existing),
+                    max_mb=min(settings.upload_max_mb, 5) if getattr(request.state, "workspace_guest", False) else settings.upload_max_mb)
     db.commit()
 
     def short(items, n=15):
@@ -247,18 +269,21 @@ def text_precise(request: Request, text_id: int, db: Session = Depends(get_sessi
 
 
 @router.get("/texts/{text_id}/stats")
-def text_stats(request: Request, text_id: int, refresh: int = 0, stop: str = "", db: Session = Depends(get_session)):
+def text_stats(request: Request, text_id: int, refresh: int = 0, stop: str = "", noprop: bool = False,
+               db: Session = Depends(get_session)):
+    from app.services.entities import name_lemmas
     from app.services.stopwords import resolve
     from app.services.textstats import FEATURE_VALUE_LABELS, frequency_lists, get_stats
 
     doc = db.get(TextDoc, text_id)
     if doc is None:
         raise HTTPException(404, "Текст не найден")
-    stats = get_stats(db, text_id, refresh=bool(refresh))
-    if stats and stop:
-        stats = {**stats, "frequency": frequency_lists(stats, resolve(db, stop))}
+    stats = get_stats(db, text_id, refresh=bool(refresh), noprop=noprop)
+    if stats and (stop or noprop):
+        names = name_lemmas(db, [text_id]) if noprop else frozenset()
+        stats = {**stats, "frequency": frequency_lists(stats, resolve(db, stop) | names, noprop=noprop)}
     return render(request, "text_stats.html", doc=doc, st=stats, FEATURE_VALUE_LABELS=FEATURE_VALUE_LABELS,
-                  stop=stop, stop_options=stop_options(db))
+                  stop=stop, stop_options=stop_options(db), noprop=noprop)
 
 
 @router.post("/texts/{text_id}/edit")
@@ -848,12 +873,12 @@ def stopwords_builtin_txt():
                              headers={"Content-Disposition": 'attachment; filename="stopwords-ru.txt"'})
 
 
-async def _stop_words_from_form(words: str, file: UploadFile | None, with_builtin: bool) -> list[str]:
+def _stop_words_from_form(words: str, file: UploadFile | None, with_builtin: bool) -> list[str]:
     from app.services.stopwords import builtin_words, parse_words
 
     text = words
     if file is not None and file.filename:
-        raw = await file.read()
+        raw = file.file.read()
         text += "\n" + (raw.decode("utf-8-sig", errors="replace"))
     out = parse_words(text)
     if with_builtin:
@@ -862,45 +887,54 @@ async def _stop_words_from_form(words: str, file: UploadFile | None, with_builti
 
 
 @router.post("/stopwords")
-async def stopwords_create(request: Request, name: str = Form(...), description: str = Form(""), words: str = Form(""),
+def stopwords_create(request: Request, name: str = Form(...), description: str = Form(""), words: str = Form(""),
                            file: UploadFile | None = File(None), with_builtin: str | None = Form(None),
                            db: Session = Depends(get_session)):
     from app.models import StopList
 
+    target = "/guest/stopwords" if request.url.path.startswith("/guest/") else "/stopwords"
     name = name.strip()
-    if not name:
-        flash(request, "Укажите название списка", "error")
-        return redirect("/stopwords")
+    if not name or len(name) > 255 or "\x00" in name + description:
+        flash(request, "Укажите название списка длиной до 255 символов", "error")
+        return redirect(target)
     if db.scalar(select(StopList).where(StopList.name == name)):
         flash(request, "Список с таким названием уже есть", "error")
-        return redirect("/stopwords")
-    items = await _stop_words_from_form(words, file, bool(with_builtin))
+        return redirect(target)
+    items = _stop_words_from_form(words, file, bool(with_builtin))
+    if any("\x00" in item for item in items):
+        flash(request, "Удалите нулевые символы из списка", "error")
+        return redirect(target)
     if not items:
         flash(request, "Список пуст: впишите слова или загрузите файл", "error")
-        return redirect("/stopwords")
+        return redirect(target)
     db.add(StopList(name=name, description=description.strip() or None, words=items))
     db.commit()
     flash(request, f"Список «{name}» создан: {len(items)} слов. Выберите его в поле «Стоп-слова» на странице анализа или портрета текста.", "success")
-    return redirect("/stopwords")
+    return redirect(target)
 
 
 @router.post("/stopwords/{list_id}")
-async def stopwords_update(request: Request, list_id: int, name: str = Form(...), description: str = Form(""),
+def stopwords_update(request: Request, list_id: int, name: str = Form(...), description: str = Form(""),
                            words: str = Form(""), db: Session = Depends(get_session)):
     from app.models import StopList
 
+    target = "/guest/stopwords" if request.url.path.startswith("/guest/") else "/stopwords"
     sl = db.get(StopList, list_id)
     if sl is None:
         raise HTTPException(404)
     other = db.scalar(select(StopList).where(StopList.name == name.strip(), StopList.id != list_id))
-    if other or not name.strip():
+    if other or not name.strip() or len(name.strip()) > 255 or "\x00" in name + description:
         flash(request, "Название пустое или уже занято другим списком", "error")
-        return redirect("/stopwords")
+        return redirect(target)
+    items = _stop_words_from_form(words, None, False)
+    if any("\x00" in item for item in items):
+        flash(request, "Удалите нулевые символы из списка", "error")
+        return redirect(target)
     sl.name, sl.description = name.strip(), description.strip() or None
-    sl.words = await _stop_words_from_form(words, None, False)
+    sl.words = items
     db.commit()
     flash(request, f"Список «{sl.name}» сохранён: {len(sl.words)} слов", "success")
-    return redirect("/stopwords")
+    return redirect(target)
 
 
 @router.post("/stopwords/{list_id}/delete")
@@ -912,7 +946,7 @@ def stopwords_delete(request: Request, list_id: int, db: Session = Depends(get_s
         db.delete(sl)
         db.commit()
         flash(request, f"Список «{sl.name}» удалён", "success")
-    return redirect("/stopwords")
+    return redirect("/guest/stopwords" if request.url.path.startswith("/guest/") else "/stopwords")
 
 
 # ------------------------------------------------------------------ анализ
@@ -1496,7 +1530,7 @@ REMEMBER_COOKIE = "qv_sel"
 
 
 def _recall_selection(request: Request, db: Session):
-    """Перенаправление на сохранённый выбор, если в адресе нет ни словаря, ни корпуса (?reset=1 — забыть выбор)."""
+    """Восстанавливает недостающие фильтры, сохраняя явный выбор из адреса."""
     from urllib.parse import parse_qsl, urlencode
 
     qp = request.query_params
@@ -1504,20 +1538,32 @@ def _recall_selection(request: Request, db: Session):
         resp = redirect(request.url.path + (f"?tab={qp['tab']}" if qp.get("tab") else ""))
         resp.delete_cookie(REMEMBER_COOKIE)
         return resp
+    original = list(qp.multi_items())
+    pairs = []
+    seen = set()
+    # Старые зацикленные адреса могли накопить повторы. Оставляем последнее значение
+    # одиночных фильтров, а повторяемые параметры выборки (texts, words) сохраняем.
+    for k, v in reversed(original):
+        if k in REMEMBER_KEYS:
+            if k in seen:
+                continue
+            seen.add(k)
+        pairs.append((k, v))
+    pairs.reverse()
+
     saved = request.cookies.get(REMEMBER_COOKIE)
-    if not saved or "dictionary_id" in qp or "corpus_id" in qp:
+    if saved and "dictionary_id" not in qp and "corpus_id" not in qp:
+        for k, v in dict(parse_qsl(saved, keep_blank_values=True)).items():
+            if k not in REMEMBER_KEYS or k in qp:
+                continue
+            if k == "dictionary_id" and not (v.isdigit() and db.get(Dictionary, int(v))):
+                continue
+            if k == "corpus_id" and v and not (v.isdigit() and db.get(Corpus, int(v))):
+                continue
+            pairs.append((k, v))
+    if pairs == original:
         return None
-    pairs = [(k, v) for k, v in parse_qsl(saved) if k in REMEMBER_KEYS]
-    keep = []  # удалённые с тех пор словарь и корпус не подставляются
-    for k, v in pairs:
-        if k == "dictionary_id" and not (v.isdigit() and db.get(Dictionary, int(v))):
-            continue
-        if k == "corpus_id" and v and not (v.isdigit() and db.get(Corpus, int(v))):
-            continue
-        keep.append((k, v))
-    if not keep:
-        return None
-    return redirect(request.url.path + "?" + urlencode(list(qp.multi_items()) + keep))
+    return redirect(request.url.path + "?" + urlencode(pairs))
 
 
 def _remember_selection(resp, request: Request, dict_id: int | None):
@@ -1526,7 +1572,7 @@ def _remember_selection(resp, request: Request, dict_id: int | None):
     from urllib.parse import parse_qsl
 
     qp = request.query_params
-    pairs = [(k, v) for k in REMEMBER_KEYS for v in qp.getlist(k) if k != "dictionary_id"]
+    pairs = [(k, qp[k]) for k in REMEMBER_KEYS if k != "dictionary_id" and k in qp]
     if dict_id and _is_quick_id(dict_id):  # «Найти слово»: служебный словарь не запоминаем — остаётся прежний
         dict_id = next((int(v) for k, v in parse_qsl(request.cookies.get(REMEMBER_COOKIE) or "")
                         if k == "dictionary_id" and v.isdigit()), None)
@@ -1587,7 +1633,7 @@ def _analysis_page(request: Request, db: Session):
     ctx = _analysis_context(db, request)
     qp = request.query_params
     dict_id, tab, sel = ctx["dict_id"], ctx["tab"], ctx["sel"]
-    if not dict_id:
+    if not dict_id and tab not in ("entities", "geo", "keywords", "topics", "stylo", "textcmp", "punct"):
         return render(request, "analysis.html", **ctx)
     text_ids = sel.ids
     entry_id = _int(qp.get("entry_id"))
@@ -1890,13 +1936,14 @@ def backup_status() -> dict | None:
 @router.get("/jobs")
 def jobs_page(request: Request, db: Session = Depends(get_session)):
     from app.services.jobs import eta_seconds, human_duration, queue_estimate
+    from app.web.deps import is_admin
 
     jobs = list(db.scalars(select(Job).order_by(Job.id.desc()).limit(100)))
     active = any(j.status in ("queued", "running") for j in jobs)
     q = queue_estimate(db) if active else {"n": 0, "seconds": None}
     return render(request, "jobs.html", jobs=jobs, active=active, etas={j.id: human_duration(eta_seconds(j)) for j in jobs},
                   queue_eta=human_duration(q["seconds"]), queue_n=q["n"], queue_unknown=q.get("unknown", 0),
-                  backup=backup_status())
+                  backup=backup_status() if is_admin(request) else None)
 
 
 @router.get("/api/jobs")

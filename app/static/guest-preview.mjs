@@ -6,6 +6,7 @@ const csrf = $('guest-preview').dataset.csrf;
 const texts = [], dictionaries = [];
 let lastActivity = Date.now(), generation = 0, reading = false;
 let active = false, busy = false, submitting = false, polling = false, lastSent = 0;
+let stopwordsEdited = false;
 async function api(path, method = 'GET', body) {
   const response = await fetch('/guest/' + path, {method, cache: 'no-store',
     headers: {'Content-Type': 'application/json', 'X-Guest-CSRF': csrf},
@@ -37,6 +38,9 @@ function message(text, error = false) {
   $('guest-message').textContent = text;
   $('guest-message').dataset.error = String(error);
 }
+function updateDraftCount() {
+  $('draft-count').textContent = `${countWords($('text-body').value)} / ${LIMITS.words.toLocaleString('ru')} слов`;
+}
 function paint() {
   for (const [items, prefix, unit] of [[texts, 'text', 'слов'], [dictionaries, 'dict', 'слов']]) {
     $(prefix + '-count').textContent = `${items.length} / 5`;
@@ -66,8 +70,11 @@ function add(kind, title, body) {
   const isText = kind === 'text', items = isText ? texts : dictionaries;
   const error = (isText ? validateText : validateDictionary)(body, items.length);
   if (error) return error;
-  items.push({title: title.trim() || `${isText ? 'Текст' : 'Словарь'} ${items.length + 1}`, body,
-    count: isText ? countWords(body) : dictionaryWords(body).length});
+  const count = isText ? countWords(body) : dictionaryWords(body).length;
+  if (isText && items.reduce((total, item) => total + item.count, count) > LIMITS.sessionWords) {
+    return `Суммарный объём текстов не должен превышать ${LIMITS.sessionWords} слов.`;
+  }
+  items.push({title: title.trim() || `${isText ? 'Текст' : 'Словарь'} ${items.length + 1}`, body, count});
   paint(); return '';
 }
 for (const kind of ['text', 'dict']) {
@@ -76,7 +83,7 @@ for (const kind of ['text', 'dict']) {
     message(error || (live ? 'Материал добавлен. Нажмите «Начать анализ», чтобы отправить его на сервер.' : 'Материал добавлен в макет. На сервер ничего не отправлено.'), Boolean(error));
     if (!error) {
       $(kind + '-title').value = ''; $(kind + '-body').value = '';
-      if (kind === 'text') $('draft-count').textContent = '0 / 5000 слов';
+      if (kind === 'text') updateDraftCount();
     }
   });
   $(kind + '-files').addEventListener('change', async event => {
@@ -100,7 +107,8 @@ for (const kind of ['text', 'dict']) {
     } finally { reading = false; }
   });
 }
-$('text-body').addEventListener('input', () => { $('draft-count').textContent = `${countWords($('text-body').value)} / 5000 слов`; });
+$('text-body').addEventListener('input', updateDraftCount);
+$('stopwords').addEventListener('input', () => { stopwordsEdited = true; });
 $('validate-materials').addEventListener('click', async () => {
   if (reading) return message('Дождитесь чтения выбранных файлов.', true);
   if (!texts.length) return message('Добавьте хотя бы один текст.', true);
@@ -113,9 +121,12 @@ $('validate-materials').addEventListener('click', async () => {
       if (!active) { await api('start', 'POST', {consent: true}); active = true; }
       const data = await api('materials', 'POST', {
         consent: true, texts: texts.filter(t => !t.id).map(({title, body}) => ({title, body})),
-        dictionaries: dictionaries.filter(d => !d.id).map(({title, body}) => ({title, body})), stopwords: $('stopwords').value,
+        dictionaries: dictionaries.filter(d => !d.id).map(({title, body}) => ({title, body})),
+        ...(stopwordsEdited ? {stopwords: $('stopwords').value} : {}),
       });
       restore(data, false);
+      stopwordsEdited = false;
+      $('stopwords').value = data.stopwords;
       message('Материалы приняты. Результаты появятся после завершения анализа.');
     } catch (error) { message(error.message, true); }
     finally {
@@ -130,7 +141,8 @@ $('validate-materials').addEventListener('click', async () => {
 });
 function clear(reason) {
   generation++; texts.length = 0; dictionaries.length = 0;
-  $('guest-form').reset(); $('draft-count').textContent = '0 / 5000 слов';
+  stopwordsEdited = false;
+  $('guest-form').reset(); updateDraftCount();
   paint(); message(reason); lastActivity = Date.now();
 }
 $('clear-materials').addEventListener('click', async () => {

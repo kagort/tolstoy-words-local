@@ -256,6 +256,8 @@ def delete_jobs(session: Session, jobs: list[Job]) -> int:
 
 
 def worker_loop(poll_seconds: float = 2.0) -> None:
+    from app.services.accounts import run_workspaces
+
     try:  # при первом запуске новой версии миграции применяет контейнер web — ошибка здесь не должна ронять обработчик
         n = requeue_stale()
         if n:
@@ -270,6 +272,10 @@ def worker_loop(poll_seconds: float = 2.0) -> None:
         except Exception:  # noqa: BLE001
             log.exception("Ошибка обработчика")
             processed = 0
+        try:
+            processed += run_workspaces()
+        except Exception:  # noqa: BLE001
+            log.exception("Ошибка обработки личных рабочих пространств")
         if time.monotonic() - last_check > 60:  # раз в минуту подбираем брошенные задачи других обработчиков
             try:
                 requeue_stale()

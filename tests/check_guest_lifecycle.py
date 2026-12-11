@@ -39,6 +39,7 @@ def main():
     sessions = []
     with SessionLocal() as db:
         main_text_count = db.scalar(select(func.count()).select_from(TextDoc))
+        main_feedback_count = db.scalar(select(func.count()).select_from(Feedback))
     try:
         idle = guests.create(); sessions.append(idle)
         with guests.access(idle) as (db, _):
@@ -88,10 +89,8 @@ def main():
         with SessionLocal() as db:
             assert db.scalar(select(func.count()).select_from(TextDoc)) == main_text_count
             assert db.scalar(text("SELECT current_schema()")) == "public"
-            # Submitted by the HTTP test and still present after guest schema deletion.
-            review = db.scalar(select(Feedback).where(Feedback.text == "GUEST-001 integration check: dashboard and limits"))
-            assert review is not None and review.author == "Гость" and review.page == "/guest"
-        print("Schema routing/rollback, persistent DB unchanged, feedback survives guest deletion: OK", flush=True)
+            assert db.scalar(select(func.count()).select_from(Feedback)) == main_feedback_count
+        print("Schema routing and rollback, persistent materials and feedback unchanged: OK", flush=True)
     finally:
         for sid in sessions:
             guests.finish(sid)

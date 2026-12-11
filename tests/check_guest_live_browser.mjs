@@ -57,7 +57,7 @@ try {
   async function navigate(path) {
     await send('Page.navigate', {url: 'http://127.0.0.1:8001' + path});
     for (let i = 0; i < 100; i++) {
-      if (await evaluate(`location.pathname === ${JSON.stringify(path)} && document.readyState === 'complete'`)) return;
+      if (await evaluate(`location.pathname + location.search === ${JSON.stringify(path)} && document.readyState === 'complete'`)) return;
       await wait(100);
     }
     throw new Error('Page did not load');
@@ -74,7 +74,13 @@ try {
     throw new Error(label);
   }
   await send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false});
-  await navigate('/guest');
+  await navigate('/login');
+  await evaluate("document.querySelector('form[action=\"/guest/enter\"]').requestSubmit()");
+  await until("location.pathname === '/' && !!document.querySelector('body[data-workspace-guest]') && !!document.querySelector('a[href=\"/analysis/quick\"]')", 'Shared workspace opened');
+  assert.equal(await evaluate("document.querySelectorAll('[data-feedback]').length"), 0);
+  await evaluate("document.querySelector('form[action=\"/logout\"]').requestSubmit()");
+  await until("location.pathname === '/login' && !!document.querySelector('form[action=\"/guest/enter\"]')", 'Shared logout');
+  await navigate('/guest/legacy-form');
   await until("!document.getElementById('validate-materials').disabled", 'Form ready');
   for (const [file, title] of [['3.txt', 'Севастопольские рассказы'], ['7.txt', 'Отцы и дети'], ['22.txt', 'Вишнёвый сад']]) {
     const raw = await readFile(join('data', 'raw', file), 'utf8');
@@ -90,6 +96,7 @@ try {
     document.getElementById('dict-body').value='человек, дом, море, день, ночь, жизнь, город, время, вода, солнце';
     document.getElementById('add-dict').click();
     document.getElementById('stopwords').value='и, в, на';
+    document.getElementById('stopwords').dispatchEvent(new Event('input'));
     document.getElementById('guest-consent').checked=true;
     document.getElementById('validate-materials').click();`);
   await until("document.getElementById('guest-message').textContent.includes('Материалы приняты')", 'Materials accepted');
@@ -123,13 +130,38 @@ try {
   await wait(500);
   assert.ok(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'No stats mobile overflow');
   await screenshot('live-stats-mobile.png');
-  await evaluate("document.querySelector('[data-guest-end]').click()");
-  await until("location.pathname === '/guest' && !!document.getElementById('guest-preview')", 'Session ended');
+  await send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false});
+  await navigate('/guest/analysis?tab=geo');
+  assert.ok(await evaluate("document.body.textContent.includes('Места на карте')"));
+  await navigate('/guest/analysis?tab=entities');
+  await until("document.querySelectorAll('.ent-table tbody tr').length > 1", 'Names found');
+  await evaluate("document.querySelector('[data-name][data-query]').click()");
+  await until("document.querySelector('#marked mark') !== null", 'Entity mentions highlighted');
+  await navigate('/guest/stopwords');
+  assert.ok(await evaluate("document.body.textContent.includes('Гостевые стоп-слова')"));
+  await evaluate(`const form = document.querySelector('form[enctype]');
+    const data = new DataTransfer();
+    data.items.add(new File(['\ufeff\u0433\u043e\u0440\u043e\u0434; \u0440\u0435\u043a\u0430'], 'words.csv', {type:'text/csv'}));
+    form.elements.name.value = 'Импорт из CSV';
+    form.elements.file.files = data.files;
+    form.elements.with_builtin.checked = false;
+    form.requestSubmit();`);
+  await until("document.body?.textContent.includes('Импорт из CSV') && [...document.querySelectorAll('textarea')].some(el => el.value === 'город, река')", 'Stop words imported from CSV');
+  await navigate('/analysis/quick');
+  await evaluate(`document.getElementById('quick-text').value='В Москве шумело море.';
+    document.getElementById('quick-dictionary').value='море лес МОРЕ';
+    document.getElementById('quick-text').dispatchEvent(new Event('input'));`);
+  assert.ok(await evaluate("document.getElementById('quick-dictionary-count').value.startsWith('2 /')"));
+  await evaluate("document.querySelector('[name=consent]').checked = true; document.getElementById('quick-text').form.requestSubmit()");
+  await until("location.pathname === '/texts/4/stats' && document.querySelector('#freq') !== null", 'Quick analysis result', 600);
+  await evaluate(`document.querySelector('form[action="/logout"]').requestSubmit()`);
+  await until(`location.pathname === '/login' && !!document.querySelector('form[action="/guest/enter"]')`, 'Session ended');
+  await navigate('/guest/legacy-form');
   await until("!document.getElementById('validate-materials').disabled", 'Empty form ready');
   assert.equal(await evaluate("document.getElementById('text-count').textContent"), '0 / 5');
   assert.deepEqual(errors, [], 'No browser exceptions');
   assert.ok(submissions.some(url => url.endsWith('/guest/materials')));
-  console.log('Live browser checks: OK (real texts, analysis, reload, overview, dashboard/stats charts, themes, mobile, end).');
+  console.log('Live browser checks: OK (analysis, dashboard/stats charts, themes, mobile, geography, entities, stop-list import, quick analysis, end).');
   console.log(`Screenshots: ${directory}`);
   await send('Browser.close');
 } finally {

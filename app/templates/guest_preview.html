@@ -3,7 +3,7 @@
 {% block head %}<link rel="stylesheet" href="/static/guest-preview.css?v={{ asset_version }}">{% endblock %}
 {% block content %}
 <div class="guest-shell" id="guest-preview" data-live="{{ 'true' if guest_mode else 'false' }}" data-csrf="{{ guest_csrf or '' }}">
-  <nav class="guest-top" aria-label="Навигация">{% include "_guest_brand.html" %}<span class="guest-badge">{{ 'Гостевой доступ' if guest_mode else 'Предварительный просмотр' }}</span></nav>
+  <nav class="guest-top" aria-label="Навигация">{% include "_guest_brand.html" %}{% if guest_mode %}<a href="/analysis/quick">Быстрый анализ</a>{% endif %}<span class="guest-badge">{{ 'Гостевой доступ' if guest_mode else 'Предварительный просмотр' }}</span></nav>
   <header class="guest-heading"><h1>Гостевой режим</h1><p class="welcome-lead">Добавьте один текст или небольшую коллекцию. Для исследования тематической лексики добавьте словарь — список слов, употребление которых вы хотите изучить. Для общего анализа текста словарь необязателен.</p></header>
   {% if guest_mode %}<div class="guest-preview-note" role="note">Добавьте материалы и нажмите «Начать анализ». Тексты будут отправлены на сервер для обработки. Материалы и результаты доступны только в вашей гостевой сессии и не входят в обычные резервные копии.</div>
   <section id="guest-results" class="panel" hidden><h2>Результаты</h2><p id="guest-jobs" role="status" aria-live="polite"></p><div id="guest-result-links" hidden><a class="btn" href="/guest/overview">Обзор и общий анализ</a> <a class="btn secondary" href="/guest/dashboard">Дашборд</a></div></section>
@@ -13,13 +13,13 @@
     <form id="guest-form" onsubmit="return false" autocomplete="off">
       <section class="panel" aria-labelledby="texts-heading">
         <div class="guest-section-title"><h2 id="texts-heading"><span>01</span> Тексты</h2><output id="text-count">0 / 5</output></div>
-        <p class="help">Каждый текст — до 5000 слов. Доступны TXT в UTF-8 и вставка текста.</p>
+        <p class="help">До 10 000 слов на текст и до 25 000 слов суммарно. Доступны TXT в UTF-8 и вставка текста.</p>
         <label class="guest-upload" for="text-files"><strong>Выберите файлы TXT</strong><span>Можно выбрать несколько файлов · до 5 МБ каждый</span></label>
         <input id="text-files" type="file" accept=".txt,text/plain" multiple aria-describedby="texts-heading">
         <details class="guest-paste"><summary>Или вставьте текст вручную</summary>
           <label for="text-title">Название текста</label><input id="text-title" type="text" maxlength="160" placeholder="Например, отрывок из рассказа">
           <label for="text-body">Текст</label><textarea id="text-body" rows="7" placeholder="Вставьте текст для исследования…"></textarea>
-          <div class="guest-actions"><output id="draft-count">0 / 5000 слов</output><button id="add-text" type="button" class="secondary">Добавить текст</button></div>
+          <div class="guest-actions"><output id="draft-count">0 / 10 000 слов</output><button id="add-text" type="button" class="secondary">Добавить текст</button></div>
         </details>
         <ul id="text-list" class="guest-materials" aria-label="Добавленные тексты"></ul>
       </section>

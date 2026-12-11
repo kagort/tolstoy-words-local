@@ -8,29 +8,17 @@
     <h1>Quotverba — инструмент для корпусных исследований</h1>
     <p class="welcome-lead">Исследуйте лексику отдельных текстов и коллекций текстов — корпусов. Узнавайте, какие слова встречаются чаще, как распределяется тематическая лексика и чем тексты отличаются друг от друга.</p>
   </header>
-  <section class="panel welcome-guide" aria-labelledby="guide-title">
-    <h2 id="guide-title">С чего начать</h2>
-    <ol class="welcome-steps">
-      <li><strong>Добавьте тексты</strong><p>Один текст или небольшую коллекцию.</p></li>
-      <li><strong>Выберите слова для исследования</strong><p>Добавьте тематический словарь: «Природа», «Эмоции» или «Политика». Для общего анализа словарь необязателен.</p></li>
-      <li><strong>Посмотрите результаты</strong><p>Статистику, обзоры и дашборды.</p></li>
-    </ol>
-    <p class="help">Словарь исследования — это список слов, употребление которых вы хотите изучить.</p>
-    <p class="help">{% if guest_enabled %}Добавьте свои тексты в гостевом режиме, запустите анализ и откройте результаты.{% else %}Сейчас доступен макет: можно добавить материалы и проверить лимиты. Анализ и результаты появятся на следующем этапе.{% endif %}</p>
-  </section>
   <div class="welcome-options">
     <section class="panel welcome-guest" aria-labelledby="guest-title">
       <p class="guest-eyebrow">БЕЗ РЕГИСТРАЦИИ</p>
       <h2 id="guest-title">Попробуйте без регистрации</h2>
-      <p>Проведите общий анализ своих текстов и посмотрите результаты на дашбордах.</p>
-      <ul class="guest-benefits">
-        <li>До 5 текстов · до 5000 слов в каждом</li>
-        <li>До 5 словарей · до 20 слов в каждом</li>
-        <li>Стоп-слова без ограничения количества</li>
-      </ul>
-      <a class="btn" href="{{ '/guest' if guest_enabled else '/guest-preview' }}">{{ 'Начать без регистрации' if guest_enabled else 'Посмотреть гостевую форму' }} <span aria-hidden="true">→</span></a>
-      <p class="help">{% if guest_enabled %}Общий анализ, обзор и дашборд по вашим текстам. Материалы хранятся только до завершения гостевой сессии.{% else %}Предварительный просмотр: можно проверить форму и лимиты. Анализ пока не подключён.{% endif %}</p>
-      <p class="guest-retention"><strong>Гостевые материалы временные.</strong> В гостевом режиме данные будут удаляться после завершения сессии или 30 минут бездействия.</p>
+      <p>Используйте инструменты анализа и скачивайте обзор и дашборд. Материалы удаляются при завершении сессии или после 30 минут бездействия.</p>
+      {% if guest_enabled %}
+      <form method="post" action="/guest/enter">
+        <input type="hidden" name="token" value="{{ guest_csrf }}">
+        <button type="submit">Начать гостевую сессию</button>
+      </form>
+      {% else %}<p class="help">Гостевой режим сейчас недоступен.</p>{% endif %}
     </section>
 <section class="panel welcome-login" aria-labelledby="login-title">
   <p class="guest-eyebrow">ЕСТЬ УЧЁТНАЯ ЗАПИСЬ</p>
@@ -40,15 +28,12 @@
   {% endif %}
   <form method="post" action="/login">
     <input type="hidden" name="next" value="{{ next }}">
-    <label for="u">{{ 'Ваше имя (или логин администратора)' if testers else 'Логин' }}</label>
-    <input id="u" type="text" name="username" autocomplete="username" required autofocus{% if testers %} placeholder="например: Анна Петрова"{% endif %}>
+    <label for="u">Логин</label>
+    <input id="u" type="text" name="username" autocomplete="username" required>
     <label for="p">Пароль</label>
     <input id="p" type="password" name="password" autocomplete="current-password" required>
     <p><button type="submit">Войти</button></p>
-    {% if testers %}<p class="help">Тестовый режим: войдите под своим именем с общим паролем тестировщиков. Имя будет видно у загруженных
-      вами текстов, словарей и отзывов. Не удаляйте чужие тексты без договорённости — при удалении программа предупредит, кто их загрузил.</p>{% endif %}
   </form>
-  <div class="guest-registration-note"><strong>Регистрация — следующий этап</strong><p>Доступ после одобрения администратора, все инструменты и экспорт таблиц. Хранение данных — 14 дней. Почтовое подтверждение не потребуется.</p></div>
 </section>
   </div>
 </div>

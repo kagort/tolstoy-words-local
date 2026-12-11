@@ -1,0 +1,7 @@
+{% if not hide_stop_filter %}
+<div><label for="guest-stop">Стоп-слова <a href="/guest/stopwords" class="small">(списки)</a></label>
+  <select id="guest-stop" name="stop">
+    {% for item in stop_options %}<option value="{{ item.value }}" {{ 'selected' if item.value == sel.stop }}>{{ item.label }}</option>{% endfor %}
+  </select></div>
+{% endif %}
+<div class="shrink"><label class="check"><input type="checkbox" name="noprop" value="1" {{ 'checked' if sel.noprop }}> Не учитывать имена собственные</label></div>

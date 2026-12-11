@@ -3,7 +3,7 @@
 <div class="panel row">
   <div><label>Группировать по</label><select name="pdim" form="sel-form">{% for k, v in PU_DIMS.items() %}<option value="{{ k }}" {{ 'selected' if pu_dim == k }}>{{ v|lower }}ам{% if k == 'text' %} (каждый текст){% endif %}</option>{% endfor %}</select></div>
   <div class="shrink"><button type="submit" form="sel-form">Показать</button></div>
-  <div class="shrink">Скачать: <a href="/export/punct.xlsx{{ qs(request, page=None) }}">XLSX</a></div>
+{% if not workspace_guest %}  <div class="shrink">Скачать: <a href="/export/punct.xlsx{{ qs(request, page=None) }}">XLSX</a></div>{% endif %}
 </div>
 {% if not pu.groups %}<div class="panel muted">В выборке нет готовых текстов.</div>{% else %}
 {% set t = pu.total %}

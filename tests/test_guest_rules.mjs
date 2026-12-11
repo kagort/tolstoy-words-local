@@ -6,9 +6,9 @@ test('Russian words, punctuation, hyphens and apostrophes', () => {
   assert.equal(countWords('«Лес», река… кто-то l’homme 2026'), 5);
   assert.equal(countWords(' — , … '), 0);
 });
-test('5000 words are accepted per text; 5001 rejected', () => {
-  assert.equal(validateText('слово '.repeat(5000), 4), '');
-  assert.match(validateText('слово '.repeat(5001), 0), /5000/);
+test('10000 words are accepted per text; 10001 rejected', () => {
+  assert.equal(validateText('слово '.repeat(10000), 4), '');
+  assert.match(validateText('слово '.repeat(10001), 0), /10000/);
 });
 test('sixth text is rejected even when short', () => {
   assert.match(validateText('лес', 5), /5 текстов/);

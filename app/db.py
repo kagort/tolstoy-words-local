@@ -25,22 +25,31 @@ def _connect_args() -> dict:
 
 
 engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True, future=True, connect_args=_connect_args())
-GUEST_DATABASE: ContextVar[tuple | None] = ContextVar("guest_database", default=None)
+WORKSPACE_DATABASE: ContextVar[tuple | None] = ContextVar("workspace_database", default=None)
+
+
+@contextmanager
+def workspace_database(bind, schema, *, guest=False):
+    token = WORKSPACE_DATABASE.set((bind, schema, guest))
+    try:
+        yield
+    finally:
+        WORKSPACE_DATABASE.reset(token)
 
 
 class RoutedSessionMaker(sessionmaker):
     def __call__(self, **kwargs):
-        scope = GUEST_DATABASE.get()
+        scope = WORKSPACE_DATABASE.get()
         if scope is not None:
-            guest_engine, schema = scope
-            kwargs["bind"] = guest_engine
-            kwargs["info"] = {**kwargs.get("info", {}), "guest_schema": schema}
+            bind, schema, guest = scope
+            kwargs["bind"] = bind
+            kwargs["info"] = {**kwargs.get("info", {}), "workspace_schema": schema, "guest_workspace": guest}
         return super().__call__(**kwargs)
 
 
 @event.listens_for(Session, "after_begin")
-def _guest_search_path(session, transaction, connection):
-    schema = session.info.get("guest_schema")
+def _workspace_search_path(session, transaction, connection):
+    schema = session.info.get("workspace_schema")
     if schema:
         # Transaction-local: pooled connections cannot retain another guest's path.
         # No public fallback: raw COPY/sequence queries use the same isolated schema.

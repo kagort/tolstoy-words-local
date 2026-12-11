@@ -300,16 +300,20 @@ def compute(session: Session, text_id: int) -> dict:
     }
 
 
-def dictionary_dynamics(session: Session, text_id: int, n_sent: int, seg_words: list[int]) -> list[dict]:
+def dictionary_dynamics(session: Session, text_id: int, n_sent: int, seg_words: list[int], *, noprop: bool = False) -> list[dict]:
     """Плотность слов каждого словаря по ходу текста (ipm в каждой из 20 частей). Не кэшируется: словари меняются."""
     S = SentenceRow
+    valid = (Hit.is_valid.is_(None)) | (Hit.is_valid.is_(True))
+    if noprop:
+        from app.services.analytics import VALID_NOPROP
+
+        valid = VALID_NOPROP
     bucket = func.least(SEGMENTS - 1, func.floor((S.idx - 1) * SEGMENTS / float(max(n_sent, 1)))).cast(Integer)
     out = []
     for d in session.scalars(select(Dictionary).order_by(Dictionary.id)):
         cnt = dict(session.execute(
             select(bucket, func.count()).select_from(Hit).join(S, S.id == Hit.sentence_id)
-            .where(Hit.text_id == text_id, Hit.dictionary_id == d.id,
-                   (Hit.is_valid.is_(None)) | (Hit.is_valid.is_(True)))
+            .where(Hit.text_id == text_id, Hit.dictionary_id == d.id, valid)
             .group_by(bucket)
         ).all())
         if cnt:
@@ -317,7 +321,7 @@ def dictionary_dynamics(session: Session, text_id: int, n_sent: int, seg_words: 
     return out
 
 
-def get_stats(session: Session, text_id: int, refresh: bool = False) -> dict | None:
+def get_stats(session: Session, text_id: int, refresh: bool = False, *, noprop: bool = False) -> dict | None:
     doc = session.get(TextDoc, text_id)
     if doc is None or doc.status != "ready":
         return None
@@ -328,17 +332,18 @@ def get_stats(session: Session, text_id: int, refresh: bool = False) -> dict | N
         session.commit()
     stats = dict(stats)
     stats["dynamics"] = {**stats["dynamics"],
-                         "dictionaries": dictionary_dynamics(session, text_id, stats["size"]["sentences"], stats["dynamics"]["seg_words"])}
+                         "dictionaries": dictionary_dynamics(session, text_id, stats["size"]["sentences"],
+                                                             stats["dynamics"]["seg_words"], noprop=noprop)}
     return stats
 
 
-def frequency_lists(stats: dict, stop: frozenset[str] = frozenset()) -> dict:
+def frequency_lists(stats: dict, stop: frozenset[str] = frozenset(), *, noprop: bool = False) -> dict:
     """Частотные списки портрета без стоп-слов (пересобираются из запаса `pool`, кэш не пересчитывается)."""
     fq = dict(stats.get("frequency") or {})
     pool = fq.get("pool")
-    if not stop or not pool:
+    if not (stop or noprop) or not pool:
         return fq
-    items = [x for x in pool if norm(x["lemma"]) not in stop]
+    items = [x for x in pool if norm(x["lemma"]) not in stop and (not noprop or x["pos"] != "PROPN")]
     for key, pos_set, k in TOP_LISTS:
         fq[key] = [x for x in items if pos_set is None or x["pos"] in pos_set][:k]
     return fq

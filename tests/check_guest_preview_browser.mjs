@@ -68,7 +68,7 @@ try {
   }
   await send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false});
   await navigate('/login'); await screenshot('welcome-desktop.png');
-  assert.ok(await evaluate(`Boolean(document.querySelector("a[href='/guest-preview'],a[href='/guest']"))`));
+  assert.ok(await evaluate(`Boolean(document.querySelector("form[action='/guest/enter']"))`));
   await send('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 1, mobile: true});
   assert.ok(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'No welcome mobile overflow');
   await screenshot('welcome-mobile.png');
@@ -78,11 +78,11 @@ try {
   await navigate('/guest-preview');
   await evaluate(`document.querySelector('.guest-paste').open = true;
     document.getElementById('text-title').value = '<img src=x onerror=alert(1)>';
-    document.getElementById('text-body').value = 'слово '.repeat(5000);
+    document.getElementById('text-body').value = 'слово '.repeat(10000);
     document.getElementById('add-text').click();`);
   assert.equal(await evaluate("document.getElementById('text-count').textContent"), '1 / 5');
   assert.equal(await evaluate("document.querySelectorAll('#text-list img').length"), 0);
-  await evaluate("document.getElementById('text-body').value = 'слово '.repeat(5001); document.getElementById('add-text').click();");
+  await evaluate("document.getElementById('text-body').value = 'слово '.repeat(10001); document.getElementById('add-text').click();");
   assert.equal(await evaluate("document.getElementById('guest-message').dataset.error"), 'true');
   await evaluate("for(let i=0;i<5;i++){document.getElementById('text-body').value='Лес и река';document.getElementById('add-text').click();}");
   assert.equal(await evaluate("document.getElementById('text-count').textContent"), '5 / 5');
