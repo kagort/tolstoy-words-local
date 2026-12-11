@@ -16,6 +16,15 @@ docker compose up -d --build
 Откройте http://localhost:8000 и войдите (`admin` + `ADMIN_PASSWORD`).
 Демо-данные: `docker compose run --rm worker python -m app.cli seed-demo`.
 
+Чтобы на странице входа порта 8000 появилась кнопка «Начать гостевую сессию»,
+после основного запуска выполните из корня проекта:
+
+```powershell
+docker compose -f docker-compose.yml -f deploy/compose.local-guest.yml up -d --no-build --pull never web guest-worker
+```
+
+При запуске или обновлении этого экземпляра с гостевым режимом указывайте оба Compose-файла.
+
 ## Документация
 
 | Документ | Для чего |

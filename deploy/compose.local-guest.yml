@@ -1,0 +1,40 @@
+# Add to docker-compose.yml for guest access on the local instance.
+x-guest-environment: &guest-environment
+  GUEST_DATABASE_URL: postgresql+psycopg://guest_temp:local-guest-temp@guest-db:5432/guest_temp
+
+services:
+  web:
+    environment: *guest-environment
+    depends_on:
+      guest-db:
+        condition: service_healthy
+
+  guest-db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: guest_temp
+      POSTGRES_PASSWORD: local-guest-temp
+      POSTGRES_DB: guest_temp
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U guest_temp -d guest_temp"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  guest-worker:
+    image: quotverba:latest
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      <<: *guest-environment
+      NLP_BACKEND: natasha
+      PROCESSING_MODE: full
+    command: ["python", "-m", "app.guest_worker"]
+    depends_on:
+      guest-db:
+        condition: service_healthy
+      web:
+        condition: service_started
