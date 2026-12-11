@@ -3,8 +3,8 @@
 {% set back = request.url.path ~ '?' ~ request.url.query %}
 {% if geo.missing %}
 <div class="flash info">Для {{ geo.missing|length }} текстов выборки имена собственные ещё не извлечены — места из них на карте не появятся.
-  <form class="inline" method="post" action="/entities/extract">{% for t in geo.missing %}<input type="hidden" name="text_ids" value="{{ t }}">{% endfor %}
-    <input type="hidden" name="back" value="{{ back }}"><button class="small" type="submit">Извлечь имена</button></form></div>
+  {% if not guest_mode %}<form class="inline" method="post" action="/entities/extract">{% for t in geo.missing %}<input type="hidden" name="text_ids" value="{{ t }}">{% endfor %}
+    <input type="hidden" name="back" value="{{ back }}"><button class="small" type="submit">Извлечь имена</button></form>{% endif %}</div>
 {% endif %}
 <div class="stat-tiles" style="margin-bottom:12px">
   <div class="tile"><div class="tile-num">{{ geo.points|length }}</div><div class="tile-label">мест на карте</div></div>
@@ -13,9 +13,9 @@
   <div class="tile"><div class="tile-num">{{ geo.n_mentions }}</div><div class="tile-label">упоминаний мест на карте</div></div>
 </div>
 <div class="row" style="margin-bottom:8px">
-  <div class="shrink tabs-inline">Показать: {% if geo_mode == 'countries' %}<a href="/analysis{{ qs(request, geo_mode=None) }}">места</a> · <strong>страны</strong>{% else %}<strong>места</strong> · <a href="/analysis{{ qs(request, geo_mode='countries') }}">страны</a>{% endif %}</div>
+  <div class="shrink tabs-inline">Показать: {% if geo_mode == 'countries' %}<a href="{{ request.url.path }}{{ qs(request, geo_mode=None) }}">места</a> · <strong>страны</strong>{% else %}<strong>места</strong> · <a href="{{ request.url.path }}{{ qs(request, geo_mode='countries') }}">страны</a>{% endif %}</div>
   <div class="spacer"></div>
-  <details class="shrink inline-details ent-dict right"><summary class="btn small secondary">{{ icon('book') }}Словарь из мест</summary>
+  {% if not guest_mode %}<details class="shrink inline-details ent-dict right"><summary class="btn small secondary">{{ icon('book') }}Словарь из мест</summary>
     <form method="post" action="/places/to-dictionary" class="ent-dict-form">
       <input type="hidden" name="back" value="{{ back }}">
       <label>Название словаря</label><input type="text" name="dict_name" placeholder="например: География «Казаков»" required>
@@ -24,8 +24,8 @@
       <p class="help">Все места выборки ({{ geo.points|length }} на карте{% if geo.unresolved %}, {{ geo.unresolved|length }} без координат{% endif %}) и их варианты станут записями; многословные названия — словосочетаниями.
         «Место»: названия одной точки (Петроград и Санкт-Петербург) — в одной категории.</p>
       <button type="submit">Создать словарь</button>
-    </form></details>
-  <div class="shrink">Скачать: <a href="/export/geo.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/geo.csv{{ qs(request) }}">CSV</a></div></div>
+    </form></details>{% endif %}
+  {% if not guest_mode and not workspace_guest %}<div class="shrink">Скачать: <a href="/export/geo.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/geo.csv{{ qs(request) }}">CSV</a></div>{% endif %}</div>
 <div class="panel">
   <div class="row" style="align-items:flex-end">
     <div><h3 style="margin-top:0">{{ 'Страны' if geo_mode == 'countries' else 'Места' }} на карте{{ term('geomap') }}</h3>
@@ -71,12 +71,12 @@
     <table><tr><th>Место</th><th class="num">Упоминаний</th><th>Что нашлось</th><th></th></tr>
       {% for p in geo.points %}<tr><td><strong>{{ p.name }}</strong></td><td class="num">{{ p.count }}</td>
         <td class="small">{{ p.label }}{% if p.source == 'manual' %} <span class="badge" title="поставлено вручную">✎</span>{% elif p.ambiguous %} <span class="badge warn" title="в справочнике несколько мест с таким названием — проверьте">?</span>{% elif p.doubtful %} <span class="badge warn" title="совпало с небольшим населённым пунктом — возможно, это выдуманное место или не место вовсе">проверить</span>{% endif %}</td>
-        <td>{{ place_form(p) }}</td></tr>{% endfor %}
+        <td>{% if not guest_mode %}{{ place_form(p) }}{% endif %}</td></tr>{% endfor %}
     </table></div>
   <div class="panel table-scroll"><h3 style="margin-top:0">Без координат</h3>
     {% if geo.unresolved %}<table><tr><th>Место</th><th class="num">Упоминаний</th><th>Почему</th><th></th></tr>
       {% for p in geo.unresolved %}<tr><td><strong>{{ p.name }}</strong></td><td class="num">{{ p.count }}</td><td class="small muted">{{ p.label }}</td>
-        <td>{{ place_form(p) }}</td></tr>{% endfor %}
+        <td>{% if not guest_mode %}{{ place_form(p) }}{% endif %}</td></tr>{% endfor %}
     </table>
     <p class="help">Чаще всего это выдуманные места, ошибки распознавания (фамилия вместо города) или редкие названия. Ошибочные имена
       удобнее скрыть или переклассифицировать на вкладке «Имена» — тогда они исчезнут и отсюда.</p>
@@ -132,7 +132,7 @@ document.addEventListener('DOMContentLoaded', function () {
   const el = document.getElementById('chart-geo');
   document.getElementById('geo-scope').addEventListener('change', e => Plotly.relayout(el, { 'geo.scope': e.target.value,
     'geo.projection.type': e.target.value === 'world' ? 'natural earth' : 'mercator' }));
-  if (el && el.on) el.on('plotly_click', ev => { const d = ev.points[0].customdata; if (d) showMarked(`/api/entities/mentions?${selq}&name=${encodeURIComponent(d[0])}`, 'Упоминания: ' + d[0]); });
+  if (el && el.on) el.on('plotly_click', ev => { const d = ev.points[0].customdata; if (d && mode !== 'countries') showMarked(`{{ '/guest' if guest_mode else '' }}/api/entities/mentions?${selq}&name=${encodeURIComponent(d[0])}`, 'Упоминания: ' + d[0]); });
   {% endif %}
 });
 </script>

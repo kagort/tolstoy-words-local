@@ -1,6 +1,10 @@
-{% extends "base.html" %}
+{% extends "base_v2.html" if guest_mode else "base.html" %}
 {% block title %}Стоп-слова{% endblock %}
+{% block head %}{% if guest_mode %}<link rel="stylesheet" href="/static/guest-preview.css?v={{ asset_version }}">{% endif %}{% endblock %}
 {% block content %}
+{% if guest_mode %}{% include "_guest_nav.html" %}{% endif %}
+{% set stop_path = '/guest/stopwords' if guest_mode else '/stopwords' %}
+{% macro csrf_field() %}{% if guest_mode %}<input type="hidden" name="token" value="{{ guest_csrf }}">{% endif %}{% endmacro %}
 <h1>Стоп-слова</h1>
 <p class="help">Стоп-слова — служебные и слишком частые слова (предлоги, союзы, местоимения, «быть»…), которые мешают увидеть содержательные связи.
   Они <strong>не удаляются из базы</strong>: выбранный список только скрывает их в частотных списках портрета текста, в связях профиля слова,
@@ -13,11 +17,12 @@
     <p class="help">Местоимения, предлоги, союзы, частицы, местоименные наречия, связки и модальные слова. Изменить встроенный список нельзя,
       но можно создать свой на его основе (флажок в форме справа) и дополнить.</p>
     <details><summary>Показать все слова</summary><p class="small">{{ builtin|join(', ') }}</p></details>
-    <p><a href="/stopwords/builtin.txt">Скачать как текстовый файл</a></p>
+    <p><a href="{{ stop_path }}/builtin.txt">Скачать как текстовый файл</a></p>
   </div>
   <div class="panel">
     <h2 style="margin-top:0">Новый список</h2>
-    <form method="post" action="/stopwords" enctype="multipart/form-data">
+    <form method="post" action="{{ stop_path }}" enctype="multipart/form-data">
+      {{ csrf_field() }}
       <label>Название</label><input type="text" name="name" required placeholder="например: Служебные + имена героев">
       <label>Описание</label><input type="text" name="description">
       <label>Слова (через запятую, пробел или с новой строки; строки с # — комментарии)</label>
@@ -34,13 +39,14 @@
 {% for sl in lists %}
 <details class="panel" id="list-{{ sl.id }}">
   <summary><strong>{{ sl.name }}</strong> <span class="muted">— {{ sl.words|length }} слов{% if sl.description %} · {{ sl.description }}{% endif %}</span></summary>
-  <form method="post" action="/stopwords/{{ sl.id }}" style="margin-top:8px">
+  <form method="post" action="{{ stop_path }}/{{ sl.id }}" style="margin-top:8px">
+    {{ csrf_field() }}
     <div class="row"><div><label>Название</label><input type="text" name="name" value="{{ sl.name }}" required></div>
       <div><label>Описание</label><input type="text" name="description" value="{{ sl.description or '' }}"></div></div>
     <label>Слова</label><textarea name="words" rows="6">{{ sl.words|join(', ') }}</textarea>
     <p class="row"><span class="shrink"><button type="submit">Сохранить</button></span></p>
   </form>
-  <form method="post" action="/stopwords/{{ sl.id }}/delete" onsubmit="return confirm('Удалить список «{{ sl.name }}»?')"><button class="small danger" type="submit">Удалить список</button></form>
+  <form method="post" action="{{ stop_path }}/{{ sl.id }}/delete">{{ csrf_field() }}<button class="small danger" type="submit" onclick="return confirm('Удалить этот список?')">Удалить список</button></form>
 </details>
 {% else %}<div class="panel muted">Своих списков пока нет.</div>{% endfor %}
 {% endblock %}

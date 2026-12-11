@@ -5,12 +5,12 @@
   <div><label>Связь — встречаются</label><select name="eunit" form="sel-form">{% for k, v in UNITS.items() %}<option value="{{ k }}" {{ 'selected' if ent_unit == k }}>{{ v }}</option>{% endfor %}</select></div>
   <div><label>Сопоставить со словарём</label><select name="cross" form="sel-form">{% for k, v in ETYPES.items() %}<option value="{{ k }}" {{ 'selected' if ent_cross == k }}>{{ v }} × слова словаря</option>{% endfor %}</select></div>
   <div class="shrink"><button type="submit" form="sel-form">Показать</button></div>
-  <div class="shrink">Скачать: <a href="/export/entities.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/entities.csv{{ qs(request) }}">CSV</a></div>
+  {% if not guest_mode and not workspace_guest %}<div class="shrink">Скачать: <a href="/export/entities.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/entities.csv{{ qs(request) }}">CSV</a></div>{% endif %}
 </div>
 {% if ents.missing %}
 <div class="flash info">Для {{ ents.missing|length }} текстов выборки имена собственные ещё не извлечены (тексты загружены до версии 0.6 или задача ещё идёт).
-  <form class="inline" method="post" action="/entities/extract">{% for t in ents.missing %}<input type="hidden" name="text_ids" value="{{ t }}">{% endfor %}
-    <input type="hidden" name="back" value="{{ request.url.path }}?{{ request.url.query }}"><button class="small" type="submit">Извлечь имена</button></form></div>
+  {% if not guest_mode %}<form class="inline" method="post" action="/entities/extract">{% for t in ents.missing %}<input type="hidden" name="text_ids" value="{{ t }}">{% endfor %}
+    <input type="hidden" name="back" value="{{ request.url.path }}?{{ request.url.query }}"><button class="small" type="submit">Извлечь имена</button></form>{% endif %}</div>
 {% endif %}
 <div class="stat-tiles" style="margin-bottom:12px">
   {% for k, v in ETYPES.items() %}<div class="tile"><div class="tile-num">{{ ents.by_type.get(k, 0) }}</div><div class="tile-label">{{ v }} (разных имён)</div></div>{% endfor %}
@@ -71,7 +71,7 @@ document.addEventListener('DOMContentLoaded', function () {
     hovertemplate: '%{customdata[0]}<br>упоминаний: %{customdata[1]}<br>связей (сумма): %{customdata[2]}<extra></extra>', showlegend: false });
   drawChart('chart-net', lines, { xaxis: { visible: false }, yaxis: { visible: false, scaleanchor: 'x' }, margin: { l: 10, r: 10, t: 10, b: 10 }, hovermode: 'closest' });
   const elN = document.getElementById('chart-net');
-  if (elN && elN.on) elN.on('plotly_click', ev => { const d = ev.points[0].customdata; if (d) showMarked(`/api/entities/mentions?${selq}&name=${encodeURIComponent(d[0])}`, 'Упоминания: ' + d[0]); });
+  if (elN && elN.on) elN.on('plotly_click', ev => { const d = ev.points[0].customdata; if (d) showMarked(`{{ '/guest' if guest_mode else '' }}/api/entities/mentions?${selq}&name=${encodeURIComponent(d[0])}`, 'Упоминания: ' + d[0]); });
   {% endif %}
   {% if ent_dict and ent_dict.names %}
   const ed = {{ ent_dict|tojson }};
@@ -81,7 +81,7 @@ document.addEventListener('DOMContentLoaded', function () {
   const elD = document.getElementById('chart-entdict');
   if (elD && elD.on) elD.on('plotly_click', ev => {
     const p = ev.points[0], w = ed.words[p.pointIndex[1]], name = ed.names[ed.names.length - 1 - p.pointIndex[0]];
-    showMarked(`/api/entities/cooccurrence?${selq}&name=${encodeURIComponent(name)}&entry=${w.entry_id}&eunit=${ed.unit}`, `«${name}» и «${w.word}» ${ {{ UNITS[ent_unit]|tojson }} }`);
+    showMarked(`{{ '/guest' if guest_mode else '' }}/api/entities/cooccurrence?${selq}&name=${encodeURIComponent(name)}&entry=${w.entry_id}&eunit=${ed.unit}`, `«${name}» и «${w.word}» ${ {{ UNITS[ent_unit]|tojson }} }`);
   });
   {% endif %}
 });

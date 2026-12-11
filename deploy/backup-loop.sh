@@ -8,7 +8,7 @@ mkdir -p /backups
 
 dump() {
   f="/backups/tolstoy-$(date +%Y-%m-%d_%H%M).dump"
-  if pg_dump -Fc -f "$f.part"; then
+  if pg_dump -Fc --exclude-schema='account_data_*' -f "$f.part"; then
     mv "$f.part" "$f"
     echo "$(date '+%F %T') копия сохранена: $f ($(du -h "$f" | cut -f1))"
   else

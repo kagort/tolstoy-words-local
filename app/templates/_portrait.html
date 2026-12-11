@@ -79,7 +79,7 @@
     <h3 style="margin:0">Контексты <span class="muted small">— {{ pt.n_contexts }}</span></h3><div class="spacer"></div>
     <div class="shrink small">показывать —
       {% for k, v in CONTEXT_UNITS.items() %}{% if k == pt.unit %}<strong>{{ v }}</strong>{% else %}<a href="/analysis{{ qs(request, unit_ctx=k, page=None) }}#pt-ctx">{{ v }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</div>
-    <div class="shrink small">Скачать: <a href="/export/portrait.xlsx{{ qs(request, page=None) }}">XLSX</a> · <a href="/export/portrait.txt{{ qs(request, page=None) }}">TXT</a></div>
+{% if not workspace_guest %}    <div class="shrink small">Скачать: <a href="/export/portrait.xlsx{{ qs(request, page=None) }}">XLSX</a> · <a href="/export/portrait.txt{{ qs(request, page=None) }}">TXT</a></div>{% endif %}
   </div>
   <input type="hidden" name="unit_ctx" form="sel-form" value="{{ pt.unit }}">
   <ol class="pt-ctx" start="{{ (pt.page - 1) * pt.per_page + 1 }}">

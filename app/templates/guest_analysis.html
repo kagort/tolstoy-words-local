@@ -1,0 +1,61 @@
+{% extends "base_v2.html" %}
+{% set labels = {'entities': 'Имена собственные', 'geo': 'География', 'profile': 'Портрет слова', 'conc': 'Примеры употребления'} %}
+{% block title %}{{ labels[tab] }}{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/guest-preview.css?v={{ asset_version }}">
+<script src="/static-vendor/plotly.min.js"></script>
+{% if busy and request.query_params.get('pending') %}<meta http-equiv="refresh" content="4">{% endif %}
+{% endblock %}
+{% block content %}
+{% include "_guest_nav.html" %}
+<h1>{{ labels[tab] }}</h1>
+{% if busy %}<p class="flash info">Обработка материалов ещё идёт. Обновите результаты после её завершения.</p>{% endif %}
+<form id="sel-form" class="panel row" method="get" action="/guest/analysis">
+  <input type="hidden" name="tab" value="{{ tab }}">
+  {% if tab == 'geo' %}<input type="hidden" name="geo_mode" value="{{ geo_mode }}">{% endif %}
+  <div><label for="guest-text">Текст</label>
+    <select id="guest-text" name="texts"><option value="">Все тексты</option>
+      {% for t in texts %}<option value="{{ t.id }}" {{ 'selected' if t.id in sel.texts }}>{{ t.title }}</option>{% endfor %}
+    </select></div>
+  {% if tab != 'geo' %}
+  <div><label for="guest-dict">Словарь</label>
+    <select id="guest-dict" name="dictionary_id"><option value="">Без словаря</option>
+      {% for d in dictionaries %}<option value="{{ d.id }}" {{ 'selected' if d.id == dict_id }}>{{ d.name }}</option>{% endfor %}
+    </select></div>
+  {% with hide_stop_filter = tab == 'entities' %}{% include "_guest_analysis_filters.html" %}{% endwith %}
+  {% endif %}
+  <div class="shrink"><button type="submit">Показать</button></div>
+</form>
+{% if tab == 'entities' %}
+  {% include "_entities.html" %}
+{% elif tab == 'geo' %}
+  {% include "_geo.html" %}
+{% elif tab == 'profile' %}
+  <form class="panel row" method="post" action="/guest/analysis/profile">
+    <input type="hidden" name="token" value="{{ guest_csrf }}">
+    <div><label for="profile-word">Или введите слово</label><input id="profile-word" name="word" maxlength="255" required></div>
+    <div class="shrink"><button type="submit">Найти слово</button></div>
+    <div class="muted small">Слова сохраняются в словаре «Слова для портрета» на время сессии.</div>
+  </form>
+  {% if entries %}
+    {% set v2 = true %}
+    {% include "_word_profile.html" %}
+  {% else %}
+    <p class="panel">Выберите словарь или <a href="/guest">добавьте слова исследования</a>.</p>
+  {% endif %}
+{% elif conc %}
+  <p><a href="/guest/analysis{{ qs(request, tab='profile', page=None, related=None, rel_type=None) }}">← К портрету слова</a></p>
+  <div class="panel table-scroll">
+    <table><tr><th>Текст</th><th>Контекст</th><th>Роль</th></tr>
+    {% for row in conc['items'] %}<tr><td>{{ row.source }}</td><td>{{ row.left }}<mark>{{ row.kw }}</mark>{{ row.right }}</td><td>{{ row.role_label }}</td></tr>
+    {% else %}<tr><td colspan="3">Вхождений нет.</td></tr>{% endfor %}</table>
+    {% if conc.page > 1 %}<a href="{{ qs(request, page=conc.page - 1) }}">← Назад</a>{% endif %}
+    {% if conc.page < conc.pages %}<a href="{{ qs(request, page=conc.page + 1) }}">Далее →</a>{% endif %}
+  </div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if profile and profile.total %}
+<script>QV2.roles('chart-roles', {{ profile.roles|tojson }});</script>
+{% endif %}
+{% endblock %}

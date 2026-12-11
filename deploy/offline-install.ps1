@@ -36,9 +36,9 @@ if ((Test-Path ".env") -and ($running -contains "db")) {
   New-Item -ItemType Directory -Force -Path "backups" | Out-Null
   $stamp = Get-Date -Format "yyyy-MM-dd_HHmm"
   if ($running -contains "backup") {
-    Run-Docker compose exec -T backup pg_dump -Fc -f "/backups/tolstoy-$stamp.dump"
+    Run-Docker compose exec -T backup pg_dump -Fc '--exclude-schema=account_data_*' -f "/backups/tolstoy-$stamp.dump"
   } else {
-    Run-Docker compose exec -T db sh -c 'pg_dump -U $POSTGRES_USER -d $POSTGRES_DB -Fc -f /tmp/pre-update.dump'
+    Run-Docker compose exec -T db sh -c 'pg_dump -U $POSTGRES_USER -d $POSTGRES_DB -Fc --exclude-schema="account_data_*" -f /tmp/pre-update.dump'
     Run-Docker compose cp "db:/tmp/pre-update.dump" "backups/tolstoy-$stamp.dump"
   }
   $dump = Get-Item "backups\tolstoy-$stamp.dump"

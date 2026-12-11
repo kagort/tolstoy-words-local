@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Тексты{% endblock %}
 {% block content %}
+{% if workspace_guest %}<p class="help">До 10 000 слов на текст, до 5 текстов и 25 000 слов за сессию.</p>{% endif %}
 <h1>Тексты</h1>
 
 <details class="panel" {% if not texts %}open{% endif %}>

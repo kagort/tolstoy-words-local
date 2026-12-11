@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import settings
@@ -24,7 +25,38 @@ def _connect_args() -> dict:
 
 
 engine = create_engine(settings.sqlalchemy_url, pool_pre_ping=True, future=True, connect_args=_connect_args())
-SessionLocal = sessionmaker(bind=engine, expire_on_commit=False, class_=Session)
+WORKSPACE_DATABASE: ContextVar[tuple | None] = ContextVar("workspace_database", default=None)
+
+
+@contextmanager
+def workspace_database(bind, schema, *, guest=False):
+    token = WORKSPACE_DATABASE.set((bind, schema, guest))
+    try:
+        yield
+    finally:
+        WORKSPACE_DATABASE.reset(token)
+
+
+class RoutedSessionMaker(sessionmaker):
+    def __call__(self, **kwargs):
+        scope = WORKSPACE_DATABASE.get()
+        if scope is not None:
+            bind, schema, guest = scope
+            kwargs["bind"] = bind
+            kwargs["info"] = {**kwargs.get("info", {}), "workspace_schema": schema, "guest_workspace": guest}
+        return super().__call__(**kwargs)
+
+
+@event.listens_for(Session, "after_begin")
+def _workspace_search_path(session, transaction, connection):
+    schema = session.info.get("workspace_schema")
+    if schema:
+        # Transaction-local: pooled connections cannot retain another guest's path.
+        # No public fallback: raw COPY/sequence queries use the same isolated schema.
+        connection.execute(text("SELECT set_config('search_path', :schema, true)"), {"schema": schema})
+
+
+SessionLocal = RoutedSessionMaker(bind=engine, expire_on_commit=False, class_=Session)
 
 
 def get_session() -> Iterator[Session]:

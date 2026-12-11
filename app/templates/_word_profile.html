@@ -1,0 +1,44 @@
+{% if tab == 'profile' %}
+<div class="panel row">
+  <div><label>Слово</label><select name="entry_id" form="sel-form">{% for e in entries %}{% set n = word_counts.get(e.id, 0) %}<option value="{{ e.id }}" {{ 'selected' if e.id == entry_id }}{{ ' class=muted' if not n }}>{{ e.surface }} ({{ n }})</option>{% endfor %}</select></div>
+  <div class="shrink"><label class="check"><input type="checkbox" name="uncertain" form="sel-form" value="1" {{ 'checked' if request.query_params.get('uncertain') }}> учитывать спорные связи через однородные ряды</label></div>
+  <div class="shrink"><label class="check"><input type="checkbox" name="negated" form="sel-form" value="1" {{ 'checked' if request.query_params.get('negated') }}> учитывать члены под отрицанием («не запах, а…»)</label></div>
+  <div class="shrink"><button type="submit" form="sel-form">Показать</button></div>
+</div>
+{% if profile and profile.total %}
+<div class="row" style="margin-bottom:10px">
+  <div><strong style="font-size:18px">«{{ profile.entry.surface }}»</strong> <span class="muted">— {{ profile.total }} вхождений в выборке ({{ n_texts }} текстов)</span></div>
+{% if not guest_mode and not workspace_guest %}  <div class="shrink">Скачать: <a href="/export/profile.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/profile.csv{{ qs(request) }}">CSV</a> · <a href="/export/profile.json{{ qs(request) }}">JSON</a></div>{% endif %}
+</div>
+<div class="grid cols-2">
+  <div class="panel"><h3 style="margin-top:0">Синтаксические роли слова</h3><div id="chart-roles" class="chart" style="min-height:{{ 90 if v2 else 280 }}px"></div>
+    {% if v2 %}{% set rtot = profile.roles|sum(attribute='count') or 1 %}<table class="small" style="margin-top:6px">{% for r in profile.roles %}<tr>
+      <td><span class="role-sw" style="background:var(--r-{{ r.role }}, var(--inactive))"></span>{{ r.label }}</td>
+      <td class="num">{{ r.count }}</td><td class="num muted">{{ (100 * r.count / rtot)|round(1) }} %</td></tr>{% endfor %}</table>{% endif %}</div>
+  <div class="panel"><h3 style="margin-top:0">Словоформы и грамматика</h3>
+    <table>{% for f, c in forms.forms[:12] %}<tr><td>{{ f }}</td><td class="num">{{ c }}</td></tr>{% endfor %}</table>
+    {% for k, vals in forms.feats.items() %}<div class="small" style="margin-top:6px"><span class="muted">{{ k }}:</span> {% for v, c in vals %}{{ v }} {{ c }}{{ ', ' if not loop.last }}{% endfor %}</div>{% endfor %}
+  </div>
+</div>
+<p class="help">logDice — сила связи (до 14): чем выше, тем характернее сочетание именно для этого слова. Связи через однородные ряды учтены как «общий член ряда» (§5.6 ТЗ). Щелчок по слову открывает примеры.{% if not guest_mode %} Значок ▸ открывает профиль сочетания.{% endif %}</p>
+<div class="grid cols-2">
+  {% for rt, block in profile.relations.items() %}
+  <div class="panel">
+    <h3 style="margin-top:0">{{ block.label|capitalize }} <span class="muted small">— {{ block.total }} связей, {{ block.distinct }} разных слов</span></h3>
+    {% macro rel_rows(items, rt, sq, entry_id) %}{% for x in items %}
+      <tr><td><a href="{{ '/guest/analysis' if guest_mode else '/analysis' }}?tab=conc&{{ sq }}&entry_id={{ entry_id }}&rel_type={{ rt }}&related={{ x.lemma|urlencode }}">{{ x.lemma }}</a>{% if not guest_mode and rt != 'case' and x.count >= 2 %}
+        <a class="pt-link" href="/analysis?tab=portrait&{{ sq }}&entry_id={{ entry_id }}&rel_type={{ rt }}&related={{ x.lemma|urlencode }}" aria-label="профиль сочетания" data-tip="профиль сочетания">▸</a>{% endif %}</td>
+        <td class="num">{{ x.count }}</td><td class="num">{{ x.texts }}</td>{% if rt != 'case' %}<td class="num">{{ x.logdice }}</td>{% endif %}</tr>
+      {% endfor %}{% endmacro %}
+    <table>
+      <tr><th>Слово</th><th class="num">Частота</th><th class="num">Текстов</th>{% if rt != 'case' %}<th class="num">logDice{{ term('logdice') }}</th>{% endif %}</tr>
+      {{ rel_rows(block['items'][:PROFILE_TOP], rt, sq, entry_id) }}
+    </table>
+    {% if block['items']|length > PROFILE_TOP %}<details class="small"><summary>ещё {{ block['items']|length - PROFILE_TOP }} {{ 'слово' if (block['items']|length - PROFILE_TOP) % 10 == 1 and (block['items']|length - PROFILE_TOP) % 100 != 11 else 'слов' }} (реже)</summary>
+      <table>{{ rel_rows(block['items'][PROFILE_TOP:], rt, sq, entry_id) }}</table></details>{% endif %}
+    {% if block.stopped %}<p class="help">Скрыто стоп-словами: {{ block.stopped }} (список — в панели выбора).</p>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% elif entry_id %}<div class="panel muted">У этого слова нет вхождений в выбранном корпусе.</div>{% endif %}
+{% endif %}
