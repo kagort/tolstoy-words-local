@@ -75,9 +75,44 @@ try {
   }
   await send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false});
   await navigate('/login');
+  const checkPassword = () => evaluate(`(() => {
+    const field = document.getElementById('p');
+    const toggle = document.getElementById('toggle-password');
+    if (!toggle.offsetWidth || toggle.type !== 'button' || field.type !== 'password') return false;
+    const box = field.getBoundingClientRect(), button = toggle.getBoundingClientRect();
+    if (getComputedStyle(toggle).backgroundColor !== 'rgb(255, 255, 255)' ||
+        Math.abs(box.right - button.right - 1) > 0.5 || button.top < box.top || button.bottom > box.bottom ||
+        parseFloat(getComputedStyle(field).paddingRight) < button.width) return false;
+    field.value = 'Проверка-123';
+    toggle.click();
+    if (field.type !== 'text' || toggle.getAttribute('aria-label') !== 'Скрыть пароль') return false;
+    toggle.click();
+    const ok = field.type === 'password' && field.value === 'Проверка-123' && toggle.title === 'Показать пароль';
+    field.value = '';
+    return ok;
+  })()`);
+  assert.ok(await checkPassword(), 'Show and hide login password');
+  await evaluate("document.documentElement.dataset.theme = 'dark'");
+  await send('Emulation.setDeviceMetricsOverride', {width: 360, height: 800, deviceScaleFactor: 1, mobile: true});
+  assert.ok(await checkPassword(), 'Password control in dark mobile view');
+  await evaluate("delete document.documentElement.dataset.theme");
+  await send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false});
+  assert.equal(await evaluate("document.querySelector('.side-sub .en').textContent"), 'Sea of words is your element');
+  const slogan = await evaluate("document.querySelector('.side-sub').getBoundingClientRect().toJSON()");
+  await send('Input.dispatchMouseEvent', {type:'mouseMoved', x:slogan.x + 5, y:slogan.y + 5});
+  await until("new DOMMatrix(getComputedStyle(document.querySelector('.side-sub')).transform).m22 < -0.99", 'Slogan flip');
   await evaluate("document.querySelector('form[action=\"/guest/enter\"]').requestSubmit()");
   await until("location.pathname === '/' && !!document.querySelector('body[data-workspace-guest]') && !!document.querySelector('a[href=\"/analysis/quick\"]')", 'Shared workspace opened');
   assert.equal(await evaluate("document.querySelectorAll('[data-feedback]').length"), 0);
+  const registrationVisible = "Array.from(document.querySelectorAll('a.guest-register')).some(a => a.offsetWidth && a.pathname === '/register' && a.target === '_blank')";
+  assert.ok(await evaluate(registrationVisible), 'Registration before any uploads');
+  await send('Emulation.setDeviceMetricsOverride', {width: 320, height: 740, deviceScaleFactor: 1, mobile: true});
+  await until(registrationVisible + " && document.querySelector('.mobile-top').scrollWidth <= innerWidth", 'Mobile registration');
+  await send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false});
+  await evaluate(`window.confirm = msg => { window.warning = msg; return false; };
+    document.querySelector('form[action="/logout"]').requestSubmit()`);
+  assert.ok(await evaluate("window.warning.includes('утеряны') && location.pathname === '/'"));
+  await evaluate("window.confirm = () => true");
   await evaluate("document.querySelector('form[action=\"/logout\"]').requestSubmit()");
   await until("location.pathname === '/login' && !!document.querySelector('form[action=\"/guest/enter\"]')", 'Shared logout');
   await navigate('/guest/legacy-form');
@@ -126,6 +161,32 @@ try {
   await until("document.querySelectorAll('.js-plotly-plot').length >= 2", 'Text statistics charts rendered');
   assert.equal(await evaluate("document.querySelectorAll('a[href^=\"/export/\"]').length"), 0);
   await screenshot('live-stats-desktop.png');
+  await until("!!document.querySelector('#ch-zipf .scatterlayer .point')", 'Zipf chart');
+  await evaluate("document.querySelector('#ch-zipf').scrollIntoView({block:'center', behavior:'instant'})");
+  await wait(300);
+  const point = await evaluate(`(() => {
+    const chart = document.getElementById('ch-zipf');
+    const box = chart.querySelector('.scatterlayer .point').getBoundingClientRect();
+    const [lemma, pos, share] = chart.data[0].customdata[0];
+    return {x:box.x + box.width/2, y:box.y + box.height/2, lemma, pos, share, count:chart.data[0].y[0]};
+  })()`);
+  const coords = {x:point.x, y:point.y};
+  await send('Input.dispatchMouseEvent', {type:'mouseMoved', ...coords});
+  await until("!!document.querySelector('#ch-zipf .hovertext')", 'Zipf hover');
+  const label = await evaluate("document.querySelector('#ch-zipf .hovertext').textContent");
+  for (const value of [point.lemma, point.pos, point.share, 'Ранг', 'Частота']) assert.ok(label.includes(value), label);
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await send('Input.dispatchMouseEvent', {type, ...coords, button:'left', clickCount:1});
+  }
+  await until("!!document.querySelector('#zipf-contexts[open] mark')", 'Zipf concordance');
+  assert.ok((await evaluate("document.querySelector('#zipf-title').textContent")).includes(point.lemma));
+  assert.equal(await evaluate("document.querySelectorAll('#zipf-lines mark').length"), Math.min(20, point.count));
+  if (point.count > 20) {
+    await evaluate("document.getElementById('zipf-next').click()");
+    await until("document.getElementById('zipf-lines').start === 21", 'Second page of contexts');
+  }
+  await evaluate("document.querySelector('#zipf-contexts form button').click()");
+  console.log('Zipf hover and concordance OK');
   await send('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 1, mobile: true});
   await wait(500);
   assert.ok(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'No stats mobile overflow');
@@ -148,13 +209,17 @@ try {
     form.requestSubmit();`);
   await until("document.body?.textContent.includes('Импорт из CSV') && [...document.querySelectorAll('textarea')].some(el => el.value === 'город, река')", 'Stop words imported from CSV');
   await navigate('/analysis/quick');
+  await evaluate(`document.getElementById('quick-text').value='слово '.repeat(10001);
+    document.querySelector('[name=consent]').checked = true; document.getElementById('quick-text').form.requestSubmit()`);
+  await until("document.querySelector('#guest-limit[open] a[href=\"/register\"]') !== null", 'Registration offer');
+  await evaluate("document.querySelector('#guest-limit button').click()");
   await evaluate(`document.getElementById('quick-text').value='В Москве шумело море.';
     document.getElementById('quick-dictionary').value='море лес МОРЕ';
     document.getElementById('quick-text').dispatchEvent(new Event('input'));`);
   assert.ok(await evaluate("document.getElementById('quick-dictionary-count').value.startsWith('2 /')"));
   await evaluate("document.querySelector('[name=consent]').checked = true; document.getElementById('quick-text').form.requestSubmit()");
   await until("location.pathname === '/texts/4/stats' && document.querySelector('#freq') !== null", 'Quick analysis result', 600);
-  await evaluate(`document.querySelector('form[action="/logout"]').requestSubmit()`);
+  await evaluate(`window.confirm = () => true; document.querySelector('form[action="/logout"]').requestSubmit()`);
   await until(`location.pathname === '/login' && !!document.querySelector('form[action="/guest/enter"]')`, 'Session ended');
   await navigate('/guest/legacy-form');
   await until("!document.getElementById('validate-materials').disabled", 'Empty form ready');

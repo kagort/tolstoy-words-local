@@ -19,7 +19,7 @@ from app import __version__
 from app.config import settings
 from app.models import CURRENT_USER
 from app.services import accounts, guests
-from app.web import export, guest, pages, quick_analysis
+from app.web import export, guest, pages, quick_analysis, registration
 from app.web.deps import is_admin
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -27,7 +27,9 @@ log = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 PUBLIC_PATHS = ("/login", "/static/", "/static-vendor/", "/healthz", "/favicon.ico")
-GUEST_EXPORTS = {"/export/dashboard.html", "/export/overview.xlsx", "/export/overview.csv", "/export/overview.json"}
+GUEST_EXPORTS = {"/export/dashboard.html", "/export/overview.xlsx", "/export/overview.csv", "/export/overview.json",
+                 "/export/profile.xlsx", "/export/profile.csv", "/export/profile.json",
+                 "/export/portrait.xlsx", "/export/portrait.txt"}
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
@@ -35,7 +37,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         path = request.url.path
         guest_path = path == "/guest" or path.startswith("/guest/")
         quick_path = path == "/analysis/quick"
-        public = path == "/guest-preview" or quick_path or path.startswith(PUBLIC_PATHS) or path == "/static-vendor/plotly.min.js"
+        public = path in ("/guest-preview", "/register", "/privacy", "/consent") or quick_path or path.startswith(PUBLIC_PATHS) or path == "/static-vendor/plotly.min.js"
         public = public or (request.method == "GET" and path.startswith("/help/term/"))
         user = request.session.get("user")
         account_id = request.session.get("account_id") if user else None
@@ -48,7 +50,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if feedback and not is_admin(request):
             return JSONResponse({"error": "Доступно администратору"}, status_code=403 if user or guest_id else 401)
         if guest_id and path.startswith("/export/") and path not in GUEST_EXPORTS:
-            return JSONResponse({"error": "Гостю доступен экспорт обзора и дашборда"}, status_code=403)
+            return JSONResponse({"error": "Гостю доступны обзор, дашборд, портрет слова и профиль сочетания"}, status_code=403)
         if not guest_path and not public and not user and not guest_id:
             if path.startswith("/api/") or path.startswith("/export/"):
                 return JSONResponse({"error": "Требуется вход"}, status_code=401)
@@ -74,7 +76,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     response = await call_next(request)
             else:
                 response = await call_next(request)
-            if guest_path or quick_path or (not public and (guest_id or account_id)):
+            if guest_path or quick_path or path in ("/register", "/admin/registrations") or (not public and (guest_id or account_id)):
                 response.headers["Cache-Control"] = "no-store"
             return response
         finally:
@@ -93,6 +95,13 @@ def create_app() -> FastAPI:
                        max_age=14 * 24 * 3600)
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
+    @app.exception_handler(guests.MaterialLimit)
+    async def material_limit(request: Request, exc: guests.MaterialLimit):
+        if request.url.path.startswith("/guest/") or "text/html" not in request.headers.get("accept", ""):
+            return JSONResponse({"detail": exc.detail, "guest_limit": exc.detail}, status_code=422)
+        request.session["guest_limit"] = exc.detail
+        return RedirectResponse("/analysis" if request.url.path.startswith("/analysis") else "/dictionaries", 303)
+
     @app.get("/static-vendor/plotly.min.js", include_in_schema=False)
     def plotly_js():
         import plotly
@@ -105,6 +114,7 @@ def create_app() -> FastAPI:
         return {"status": "ok", "version": __version__}
 
     app.include_router(pages.router)
+    app.include_router(registration.router)
     app.include_router(guest.router)
     app.include_router(quick_analysis.router)
     app.include_router(export.router)

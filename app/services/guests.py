@@ -200,26 +200,44 @@ def material_stop_list(db):
     return db.scalar(select(StopList).where(StopList.name == MATERIAL_STOP_LIST))
 
 
+class MaterialLimit(HTTPException):
+    def __init__(self, detail):
+        super().__init__(422, detail)
+
+
+def check_dictionary(db, dictionary, *, new=False):
+    if not db.info.get("guest_workspace"):
+        return
+    if new:
+        check_material_capacity(db, [], 1, require_idle=False)
+    if len(dictionary.entries) > DICTIONARY_LIMIT:
+        raise MaterialLimit("В гостевом словаре допустимо до 20 уникальных слов")
+
+
 def check_material_capacity(db, text_counts, dictionary_count, *, require_idle=True):
     if require_idle and has_jobs(db):
         raise HTTPException(409, "Дождитесь завершения текущего анализа")
     if text_counts:
         existing = list(db.scalars(select(TextDoc.raw_text)))
         if len(existing) + len(text_counts) > SESSION_TEXT_LIMIT:
-            raise HTTPException(422, "Допустимо не больше 5 текстов за сессию")
+            raise MaterialLimit("Допустимо не больше 5 текстов за сессию")
         if sum(len(words(value)) for value in existing) + sum(text_counts) > SESSION_WORD_LIMIT:
-            raise HTTPException(422, f"Суммарный объём гостевых текстов не должен превышать {SESSION_WORD_LIMIT} слов")
+            raise MaterialLimit(f"Суммарный объём гостевых текстов не должен превышать {SESSION_WORD_LIMIT} слов")
     if dictionary_count:
         count = db.scalar(select(func.count()).select_from(Dictionary))
         if count + dictionary_count > SESSION_DICTIONARY_LIMIT:
-            raise HTTPException(422, "Допустимо не больше 5 словарей за сессию")
+            raise MaterialLimit("Допустимо не больше 5 словарей за сессию")
 
 
 def validate_text(body, title, word_limit):
-    if "\x00" in body or "\x00" in title or len(body.encode("utf-8")) > 5 * 1024 * 1024:
+    if "\x00" in body or "\x00" in title:
         raise HTTPException(422, "Текст должен быть в UTF-8, без нулевых символов, размером до 5 МБ")
+    if len(body.encode("utf-8")) > 5 * 1024 * 1024:
+        raise MaterialLimit("Размер текста ограничен 5 МБ")
     count = len(words(body))
-    if not 1 <= count <= word_limit:
+    if count > word_limit:
+        raise MaterialLimit(f"В одном тексте допустимо до {word_limit} слов")
+    if not count:
         raise HTTPException(422, f"Каждый текст должен содержать от 1 до {word_limit} слов")
     return count
 
@@ -228,10 +246,12 @@ def dictionary_words(body, title=""):
     entries = unique_words(body)
     if "\x00" in title or "\x00" in body:
         raise HTTPException(422, "Удалите нулевые символы из словаря")
-    if not 1 <= len(entries) <= DICTIONARY_LIMIT:
+    if len(entries) > DICTIONARY_LIMIT:
+        raise MaterialLimit("В словаре допустимо до 20 уникальных слов")
+    if not entries:
         raise HTTPException(422, "Каждый словарь должен содержать от 1 до 20 уникальных слов")
     if any(len(word) > 255 for word in entries):
-        raise HTTPException(422, "Слово словаря слишком длинное (максимум 255 символов)")
+        raise MaterialLimit("Слово словаря слишком длинное (максимум 255 символов)")
     return entries
 
 

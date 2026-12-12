@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Corpus, TextDoc
 from app.nlp.normalize import UnsupportedFormat
+from app.services.guests import MaterialLimit
 from app.services.ingest import create_text
 from app.services.metadata import lookup, normalize_source_type, parse_meta_table, parse_years, split_corpora, unmatched_rows
 
@@ -31,6 +32,7 @@ MAX_ZIP_TOTAL = 2 * 1024 ** 3  # защита от «zip-бомбы»: не бо
 @dataclass
 class BatchReport:
     created: int = 0
+    limit_error: str = ""
     skipped: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     no_meta: list[str] = field(default_factory=list)
@@ -73,6 +75,7 @@ def expand(uploads: list[tuple[str, bytes]], max_mb: int, report: BatchReport) -
                     continue
                 if base.lower().endswith(TEXT_EXT):
                     if info.file_size > max_mb * 1024 * 1024:
+                        report.limit_error = f"Размер файла ограничен {max_mb} МБ"
                         report.errors.append(f"{base}: файл больше {max_mb} МБ")
                         continue
                     texts.append((base, zf.read(info)))
@@ -82,6 +85,7 @@ def expand(uploads: list[tuple[str, bytes]], max_mb: int, report: BatchReport) -
             meta = meta or (name, data)
         else:
             if len(data) > max_mb * 1024 * 1024:
+                report.limit_error = f"Размер файла ограничен {max_mb} МБ"
                 report.errors.append(f"{name}: файл больше {max_mb} МБ")
                 continue
             texts.append((name, data))
@@ -196,6 +200,9 @@ def run_batch(session: Session, uploads: list[tuple[str, bytes]], *, meta_upload
                 extra_meta={k: v for k, v in (("file_id", m.get("_key")), ("short_title", pick("short_title"))) if v} or None,
             )
             report.created += 1
+        except MaterialLimit as exc:
+            report.limit_error = exc.detail
+            report.errors.append(f"{name}: {exc.detail}")
         except UnsupportedFormat as exc:
             report.errors.append(str(exc))
         except Exception as exc:  # noqa: BLE001

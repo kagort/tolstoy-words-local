@@ -201,7 +201,10 @@ def export_profile(fmt: str, request: Request, db: Session = Depends(get_session
     _, ids = _ctx(db, request)
     entry_id = _int(qp.get("entry_id"))
     scopes = ("direct", "shared", "uncertain") if qp.get("uncertain") else ("direct", "shared")
-    p = A.word_profile(db, entry_id, ids, scopes=scopes, top=10_000, stop=_selection(db, request).stopset)
+    if not entry_id:
+        raise HTTPException(400, "Выберите слово для экспорта")
+    p = A.word_profile(db, entry_id, ids, scopes=scopes, top=10_000, stop=_selection(db, request).stopset,
+                       include_negated=bool(qp.get("negated")))
     rows = []
     for rt, block in p["relations"].items():
         for x in block["items"]:
@@ -209,7 +212,8 @@ def export_profile(fmt: str, request: Request, db: Session = Depends(get_session
                          "logDice": x["logdice"], "Пример (ID предложения)": x["example"]})
     roles = pd.DataFrame([{"Роль": r["label"], "Вхождений": r["count"]} for r in p["roles"]])
     word = p["entry"].surface if p["entry"] else ""
-    return _send({"Связи": pd.DataFrame(rows), "Роли": roles}, fmt, f"profile-{word}",
+    relations = pd.DataFrame(rows, columns=["Тип связи", "Лемма", "Частота", "Текстов", "logDice", "Пример (ID предложения)"])
+    return _send({"Связи": relations, "Роли": roles}, fmt, f"profile-{word}",
                  _params(db, request) | {"Слово": word, "Вхождений": p["total"]})
 
 

@@ -9,6 +9,16 @@
 .welcome-lead { color:var(--muted); max-width:900px; }
 .welcome-options { display:grid; grid-template-columns:1fr 1fr; gap:var(--card-gap,16px); }
 .welcome-options .panel { margin:0; }
+.password-field { position:relative; display:flex; }
+.password-field #p { width:100%; min-width:0; padding-right:46px; }
+.password-field #p::-ms-reveal { display:none; }
+#toggle-password:not([hidden]) {
+  position:absolute; top:1px; bottom:1px; right:1px; width:40px; margin:0; padding:0;
+  display:grid; place-items:center; background:#fff; color:#46566a; border:0;
+  border-left:1px solid #d5dce4; border-radius:0 5px 5px 0; outline-offset:-3px;
+}
+#toggle-password:hover, #toggle-password:focus-visible { color:#102f50; }
+#p[type=password] + button .slash { display:none; }
 .welcome-guide h2 { margin-top:0; }
 .welcome-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:32px; padding-left:22px; }
 .welcome-steps p { margin:6px 0 0; color:var(--muted); }

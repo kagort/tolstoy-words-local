@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/static/v2.css?v={{ asset_version }}">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 44'%3E%3Cpath d='M19 15 C22 3, 33 2, 41 14 L34 16 Z' fill='%23A8732A'/%3E%3Cline x1='1' y1='24' x2='15' y2='21.5' stroke='%233E4F94' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M41 16.5 C42.5 11.5, 45.5 11, 47.5 17.5 Z' fill='%233E4F94'/%3E%3Cpath d='M13 21 C21 13, 40 13, 50 20.5 C40 28, 21 29, 13 21 Z' fill='%233E4F94'/%3E%3Cpath d='M48 20.5 L62 9 L56.5 20.5 L62 32 Z' fill='%233E4F94'/%3E%3Ccircle cx='19' cy='20' r='2' fill='%23fff'/%3E%3Cpath d='M2 38 q5 -4 10 0 t10 0 t10 0 t10 0 t10 0 t10 0' fill='none' stroke='%233E4F94' stroke-width='2.5' stroke-linecap='round' opacity='.6'/%3E%3C/svg%3E">
   {% block head %}{% endblock %}
+  <link rel="stylesheet" href="/static/access.css?v={{ asset_version }}">
 </head>
 <body class="v2"{% if workspace_guest %} data-workspace-guest="{{ request.session.get('guest_csrf', '') }}"{% endif %}>
 {% set p = request.url.path %}
@@ -47,7 +48,7 @@
 <div class="app">
   {% if user or workspace_guest %}
   <aside class="side" aria-label="Разделы">
-    <a class="side-brand dive" href="/">{{ logo(44) }}<span><span class="side-name">{{ site_title }}</span><span class="side-sub"><span class="ru">Море слов — твоя стихия</span><span class="en" lang="en">Words are your element</span></span></span></a>
+    <a class="side-brand dive" href="/">{{ logo(44) }}<span><span class="side-name">{{ site_title }}</span>{% include "_slogan.html" %}</span></a>
     <nav class="side-nav">
       {% for href, label, icon, prefixes in NAV %}
       {% set on = namespace(v=false) %}{% for pr in prefixes %}{% if p.startswith(pr) %}{% set on.v = true %}{% endif %}{% endfor %}
@@ -63,7 +64,9 @@
         <button type="button" data-theme-set="dark" title="Тёмная тема" aria-label="Тёмная тема"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"></path></svg></button>
       </div>
       {% if admin %}<button type="button" class="fb-btn" data-feedback>Отзыв о программе</button>
+      <a class="small" href="/admin/registrations">Заявки на регистрацию</a>
       <a class="small" href="/feedback">Все отзывы{% if feedback_new %} <span class="badge">новых: {{ feedback_new }}</span>{% endif %}</a>{% endif %}
+      {% if workspace_guest %}{% include "_guest_register_link.html" %}{% endif %}
       <form method="post" action="/logout"><button class="link-btn" type="submit">{{ 'Завершить гостевую сессию' if workspace_guest else 'Выйти (' ~ user ~ ')' }}</button></form>
       <a class="small" href="/ui/classic?next={{ p|urlencode }}" title="вернуть прежний вид программы (у вас; другие пользователи не затронуты)">Классический интерфейс</a>
       <div class="small muted">версия {{ app_version }}</div>
@@ -74,10 +77,13 @@
   <div class="page">
     {% if user or workspace_guest %}
     <header class="mobile-top">
-      <a class="side-brand" href="/">{{ logo(32) }}<span class="side-name">{{ site_title }}</span></a>
+      <a class="side-brand" href="/" aria-label="{{ site_title }}">{{ logo(32) }}<span class="side-name">{{ site_title }}</span></a>
       <div class="spacer"></div>
       {% if admin %}<button type="button" class="small secondary" data-feedback>Отзыв</button>{% endif %}
-      {% if workspace_guest %}<form method="post" action="/logout"><button type="submit" class="small secondary">Завершить сессию</button></form>{% endif %}
+      {% if workspace_guest %}
+      {% include "_guest_register_link.html" %}
+      <form method="post" action="/logout"><button type="submit" class="small secondary" aria-label="Завершить гостевую сессию">Выйти</button></form>
+      {% endif %}
       <button type="button" class="icon-only" data-theme-cycle aria-label="Сменить тему"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"></path></svg></button>
     </header>
     {% endif %}
@@ -100,6 +106,7 @@
 </nav>
 {% endif %}
 {% if admin and (user or workspace_guest) %}{% include "_feedback.html" %}{% endif %}
+{% if not user %}{% include "_guest_actions.html" %}{% endif %}
 <script src="/static/app.js?v={{ asset_version }}"></script>
 <script src="/static/charts_v2.js?v={{ asset_version }}"></script>
 {% if workspace_guest %}<script type="module" src="/static/guest-session.mjs?v={{ asset_version }}"></script>{% endif %}

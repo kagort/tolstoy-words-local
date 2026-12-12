@@ -8,7 +8,7 @@
 {% if profile and profile.total %}
 <div class="row" style="margin-bottom:10px">
   <div><strong style="font-size:18px">«{{ profile.entry.surface }}»</strong> <span class="muted">— {{ profile.total }} вхождений в выборке ({{ n_texts }} текстов)</span></div>
-{% if not guest_mode and not workspace_guest %}  <div class="shrink">Скачать: <a href="/export/profile.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/profile.csv{{ qs(request) }}">CSV</a> · <a href="/export/profile.json{{ qs(request) }}">JSON</a></div>{% endif %}
+  <div class="shrink">Скачать: <a href="/export/profile.xlsx{{ qs(request, entry_id=entry_id, dictionary_id=dict_id, stop=sel.stop) }}">XLSX</a> · <a href="/export/profile.csv{{ qs(request, entry_id=entry_id, dictionary_id=dict_id, stop=sel.stop) }}">CSV</a> · <a href="/export/profile.json{{ qs(request, entry_id=entry_id, dictionary_id=dict_id, stop=sel.stop) }}">JSON</a></div>
 </div>
 <div class="grid cols-2">
   <div class="panel"><h3 style="margin-top:0">Синтаксические роли слова</h3><div id="chart-roles" class="chart" style="min-height:{{ 90 if v2 else 280 }}px"></div>
