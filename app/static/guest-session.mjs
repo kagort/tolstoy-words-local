@@ -19,6 +19,7 @@ if (nav) {
     }
   }, {passive: true});
   nav.querySelector('[data-guest-end]').addEventListener('click', async () => {
+    if (!confirmGuestExit()) return;
     try { await post('end'); active = false; location.replace('/guest'); }
     catch (error) { message.textContent = error.message; }
   });

@@ -38,6 +38,8 @@ services:
       GUEST_DATABASE_URL: postgresql+psycopg://guest_temp:local-guest-temp@guest-db:5432/guest_temp
       SECRET_KEY: local-guest-preview-not-for-production-2026
       ADMIN_USERNAME: admin
+      PRIVACY_OPERATOR: "Федеральное государственное бюджетное образовательное учреждение высшего образования «Пятигорский государственный университет»"
+      PRIVACY_CONTACT: "info@pgu.ru"
       ADMIN_PASSWORD: preview-admin-only
       TESTER_PASSWORD: ""
       NLP_BACKEND: natasha

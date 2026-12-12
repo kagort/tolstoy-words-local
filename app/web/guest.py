@@ -307,13 +307,15 @@ def find_profile_word(request: Request, word: str = Form(...), token: str = Form
                 if entry is None:
                     guests.check_material_capacity(db, [], 0)
                     if len(dictionary.entries) >= guests.DICTIONARY_LIMIT:
-                        raise HTTPException(422, "В словаре для портретов уже 20 слов")
+                        raise guests.MaterialLimit("В словаре для портретов уже 20 слов")
                     entry = add_entries(db, dictionary, [{"surface": surface}])[0]
             db.commit()
             return pages.redirect(f"{target}&" + urlencode({"dictionary_id": dictionary.id, "entry_id": entry.id, "pending": 1}))
     except HTTPException as exc:
         if exc.status_code not in (409, 422):
             raise
+        if isinstance(exc, guests.MaterialLimit):
+            request.session["guest_limit"] = exc.detail
         flash(request, exc.detail, "error")
         return pages.redirect(target)
 

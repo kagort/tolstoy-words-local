@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% set title = "Согласие на обработку персональных данных" if is_consent else "Политика обработки и хранения персональных данных" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<article class="panel" style="max-width:45rem;margin:2rem auto">
+  <h1>{{ title }}</h1>
+  {% if draft %}<p class="flash error">Проект для тестирования. Реквизиты оператора не заполнены. Используйте только вымышленные данные.</p>{% endif %}
+  {% for paragraph in (consent if is_consent else policy) %}<p>{{ paragraph }}</p>{% endfor %}
+  <p class="small muted">Редакция {{ version }}</p>
+  <a href="/register">К форме регистрации</a>
+</article>
+{% endblock %}

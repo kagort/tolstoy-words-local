@@ -10,6 +10,7 @@ import unicodedata
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.services.guests import check_dictionary
 from app.models import Dictionary, DictionaryEntry, TokenRow
 from app.nlp.morph import parse_options
 from app.nlp.normalize import decode_bytes
@@ -160,6 +161,7 @@ def create_dictionary(session: Session, name: str, items: list[dict], descriptio
         if _merge_into(seen, e, skipped):
             continue
         d.entries.append(e)
+    check_dictionary(session, d, new=True)
     session.add(d)
     session.flush()
     if enqueue_match:
@@ -198,6 +200,7 @@ def add_entries(session: Session, d: Dictionary, items: list[dict], skipped: lis
             continue
         d.entries.append(e)
         new.append(e)
+    check_dictionary(session, d)
     session.flush()
     if new:
         enqueue(session, "match", {"dictionary_id": d.id, "entry_ids": [e.id for e in new]},

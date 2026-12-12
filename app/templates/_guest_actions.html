@@ -1,0 +1,27 @@
+<dialog id="guest-limit" aria-labelledby="guest-limit-title">
+  <h2 id="guest-limit-title">Достигнут гостевой лимит</h2>
+  <p id="guest-limit-detail">{{ guest_limit|default('') }}</p>
+  <p>Подайте заявку на регистрацию. После одобрения вы сможете загружать больше материалов и хранить их 72 часа. Гостевые данные в аккаунт не переносятся.</p>
+  <form method="dialog">
+    <a href="/register" target="_blank" rel="noopener">Подать заявку на регистрацию ↗</a>
+    <button class="secondary" autofocus>Вернуться</button>
+  </form>
+</dialog>
+<script>
+  function inviteGuest(detail) {
+    const dialog = document.getElementById('guest-limit');
+    document.getElementById('guest-limit-detail').textContent = detail;
+    if (!dialog.open) dialog.showModal();
+  }
+  function confirmGuestExit() {
+    return confirm('Завершить гостевую сессию? Данные не сохраняются. Все тексты, словари и результаты анализа будут безвозвратно утеряны.');
+  }
+  {% if guest_limit %}inviteGuest({{ guest_limit|tojson }});{% endif %}
+  {% if request.session.get('guest_id') %}
+  document.addEventListener('submit', event => {
+    if (event.target.matches('form[action="/logout"], form[action="/login"]') && !confirmGuestExit()) {
+      event.preventDefault();
+    }
+  });
+  {% endif %}
+</script>

@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import json
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -43,7 +44,10 @@ def _create_workspace(conn, account_id: str) -> None:
     conn.execute(text("ALTER TABLE entity_overrides ADD COLUMN created_at timestamptz NOT NULL DEFAULT now()"))
 
 
-def create(username: str, password: str) -> str:
+def create(username: str, password: str, *, application: dict | None = None, consent: dict | None = None) -> str:
+    pending = application is not None
+    if pending and not consent:
+        raise ValueError("Подтвердите согласие на обработку данных")
     username = " ".join(username.split())
     login_key = _login_key(username)
     if not username or "\x00" in username or len(username) > 60 or login_key == _login_key(settings.admin_username):
@@ -55,20 +59,50 @@ def create(username: str, password: str) -> str:
     password_hash = salt.hex() + ":" + _digest(password, salt).hex()
     try:
         with engine.begin() as conn:
-            conn.execute(text("INSERT INTO public.accounts (id, username, login_key, password_hash) "
-                              "VALUES (:id, :username, :login_key, :password_hash)"),
-                         {"id": account_id, "username": username, "login_key": login_key, "password_hash": password_hash})
-            _create_workspace(conn, account_id)
+            conn.execute(text("INSERT INTO public.accounts (id, username, login_key, password_hash, pending, requested_at, consent_record) "
+                              "VALUES (:id, :username, :login_key, :password_hash, :pending, CASE WHEN :pending THEN now() END, CAST(:record AS json))"),
+                         {"id": account_id, "username": username, "login_key": login_key, "password_hash": password_hash,
+                          "pending": pending, "record": json.dumps(consent, ensure_ascii=False) if pending else None})
+            if pending:
+                conn.execute(text("INSERT INTO public.registration_details "
+                                  "(account_id, full_name, email, organization, interests) "
+                                  "VALUES (:id, :full_name, :email, :organization, :interests)"),
+                             {**application, "id": account_id})
+            else:
+                _create_workspace(conn, account_id)
     except IntegrityError as exc:
         raise ValueError("Этот логин уже используется") from exc
     return account_id
+
+
+def requests_pending():
+    with engine.connect() as conn:
+        return conn.execute(text(
+            "SELECT id, username, requested_at, consent_record, full_name, email, organization, interests "
+            "FROM public.accounts LEFT JOIN public.registration_details ON account_id=id "
+            "WHERE pending AND requested_at > now() - interval '30 days' ORDER BY requested_at"
+        )).mappings().all()
+
+
+def review(account_id: str, approve: bool) -> bool:
+    # authenticate() provisions the workspace on first login.
+    statement = "DELETE FROM public.accounts WHERE id=:id AND pending"
+    if approve:
+        statement = ("UPDATE public.accounts SET pending=false WHERE id=:id AND pending "
+                     "AND consent_record IS NOT NULL AND requested_at > now() - interval '30 days' "
+                     "AND EXISTS (SELECT 1 FROM public.registration_details WHERE account_id=:id)")
+    with engine.begin() as conn:
+        changed = conn.execute(text(statement), {"id": account_id}).rowcount == 1
+        if changed and approve:
+            conn.execute(text("DELETE FROM public.registration_details WHERE account_id=:id"), {"id": account_id})
+        return changed
 
 
 def authenticate(username: str, password: str):
     if "\x00" in username or len(username) > 60 or len(password) > 256:
         return None
     with engine.begin() as conn:
-        row = conn.execute(text("SELECT id, username, password_hash FROM public.accounts WHERE login_key=:key"),
+        row = conn.execute(text("SELECT id, username, password_hash FROM public.accounts WHERE login_key=:key AND NOT pending"),
                            {"key": _login_key(username)}).mappings().first()
         salt, expected = (bytes.fromhex(value) for value in row["password_hash"].split(":")) if row else (bytes(16), bytes(32))
         if not hmac.compare_digest(_digest(password, salt), expected) or row is None:
@@ -105,8 +139,9 @@ def purge(db, now=None) -> None:
 def run_workspaces() -> int:
     from app.services.jobs import requeue_stale, run_pending
 
-    with engine.connect() as conn:
-        ids = list(conn.scalars(text("SELECT id FROM public.accounts ORDER BY id")))
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM public.accounts WHERE pending AND requested_at <= now() - interval '30 days'"))
+        ids = list(conn.scalars(text("SELECT id FROM public.accounts WHERE NOT pending ORDER BY id")))
     processed = 0
     for account_id in ids:
         with engine.begin() as lock:

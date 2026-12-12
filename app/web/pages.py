@@ -214,6 +214,8 @@ async def texts_upload(
     def short(items, n=15):
         return ", ".join(items[:n]) + (f" и ещё {len(items) - n}" if len(items) > n else "")
 
+    if rep.limit_error and db.info.get("guest_workspace"):
+        request.session["guest_limit"] = rep.limit_error
     if rep.created:
         flash(request, f"Загружено текстов: {rep.created}. Разбор идёт в фоне — прогресс на странице «Задачи».", "success")
     if rep.meta_name:
@@ -284,6 +286,29 @@ def text_stats(request: Request, text_id: int, refresh: int = 0, stop: str = "",
         stats = {**stats, "frequency": frequency_lists(stats, resolve(db, stop) | names, noprop=noprop)}
     return render(request, "text_stats.html", doc=doc, st=stats, FEATURE_VALUE_LABELS=FEATURE_VALUE_LABELS,
                   stop=stop, stop_options=stop_options(db), noprop=noprop)
+
+
+@router.get("/api/texts/{text_id}/zipf/{rank}")
+def zipf_concordance(text_id: int, rank: int, page: int = 1, db: Session = Depends(get_session)):
+    from app.services.textstats import STATS_VERSION, zipf_contexts
+
+    doc = db.get(TextDoc, text_id)
+    if not doc or doc.status != "ready":
+        raise HTTPException(404, "Текст недоступен")
+    stats = (doc.meta or {}).get("stats") or {}
+    if stats.get("version") != STATS_VERSION or stats.get("pipeline") != doc.pipeline_version:
+        raise HTTPException(409, "Обновите статистику текста")
+    points = stats["frequency"]["zipf"]
+    if not 1 <= rank <= len(points):
+        raise HTTPException(404, "Лемма не найдена")
+    _, count, lemma, _ = points[rank - 1]
+    limit = 20
+    offset = (page - 1) * limit
+    if not 0 <= offset < count:
+        raise HTTPException(404, "Страница не найдена")
+    return JSONResponse({"lemma": lemma, "count": count, "offset": offset,
+                         "items": zipf_contexts(db, text_id, lemma, offset, limit)},
+                        headers={"Cache-Control": "no-store"})
 
 
 @router.post("/texts/{text_id}/edit")

@@ -17,6 +17,9 @@ async function api(path, method = 'GET', body) {
     clear('Гостевая сессия завершена. Материалы удалены. Можно начать заново.');
     $('guest-results').hidden = true;
   }
+  if (data.guest_limit || (Array.isArray(data.detail) && data.detail.some(e => e.type === 'too_long' || e.type === 'string_too_long'))) {
+    inviteGuest(data.guest_limit || 'Проверьте размер материалов и количество файлов.');
+  }
   if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Не удалось выполнить запрос. Проверьте материалы и повторите действие.');
   return data;
 }
@@ -69,9 +72,14 @@ function paint() {
 function add(kind, title, body) {
   const isText = kind === 'text', items = isText ? texts : dictionaries;
   const error = (isText ? validateText : validateDictionary)(body, items.length);
-  if (error) return error;
+  if (error) {
+    if (items.length >= (isText ? LIMITS.texts : LIMITS.dictionaries) ||
+        (isText ? countWords(body) > LIMITS.words : dictionaryWords(body).length > LIMITS.entries)) inviteGuest(error);
+    return error;
+  }
   const count = isText ? countWords(body) : dictionaryWords(body).length;
   if (isText && items.reduce((total, item) => total + item.count, count) > LIMITS.sessionWords) {
+    inviteGuest(`За сессию можно добавить до ${LIMITS.sessionWords} слов.`);
     return `Суммарный объём текстов не должен превышать ${LIMITS.sessionWords} слов.`;
   }
   items.push({title: title.trim() || `${isText ? 'Текст' : 'Словарь'} ${items.length + 1}`, body, count});
@@ -95,7 +103,7 @@ for (const kind of ['text', 'dict']) {
       for (const file of files) {
         if (currentGeneration !== generation) break;
         if (!/\.txt$/i.test(file.name)) { errors.push(`${file.name}: выберите файл TXT.`); continue; }
-        if (file.size > LIMITS.fileBytes) { errors.push(`${file.name}: файл больше 5 МБ.`); continue; }
+        if (file.size > LIMITS.fileBytes) { inviteGuest('Размер файла ограничен 5 МБ.'); errors.push(`${file.name}: файл больше 5 МБ.`); continue; }
         try {
           const body = new TextDecoder('utf-8', {fatal: true}).decode(await file.arrayBuffer());
           if (currentGeneration !== generation) break;
@@ -147,6 +155,7 @@ function clear(reason) {
 }
 $('clear-materials').addEventListener('click', async () => {
   try {
+    if (live && !confirmGuestExit()) return;
     if (live && active) await api('end', 'POST');
     active = false; busy = false;
     clear(live ? 'Сессия завершена. Материалы удаляются; доступ к ним закрыт. Можно начать заново.' : 'Материалы удалены из формы. Можно начать заново.');

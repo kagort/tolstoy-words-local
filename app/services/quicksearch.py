@@ -11,6 +11,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.services.guests import check_dictionary
 from app.models import Dictionary, Job
 from app.services.dictionaries import clean_surface, entry_key, make_entry
 from app.services.jobs import enqueue
@@ -31,6 +32,7 @@ def quick_dictionary(session: Session, create: bool = True) -> Dictionary | None
         if session.scalar(select(Dictionary.id).where(Dictionary.name == name)):  # имя занято обычным словарём
             name = f"{QUICK_NAME} (служебный)"
         d = Dictionary(name=name, description=QUICK_DESCRIPTION, settings={"quick": True, "quick_done": {}})
+        check_dictionary(session, d, new=True)
         session.add(d)
         session.flush()
     return d
@@ -54,6 +56,7 @@ def find(session: Session, word: str, text_ids: list[int]) -> dict:
     new = entry is None
     if new:
         d.entries.append(probe)
+        check_dictionary(session, d)
         session.flush()
         entry = probe
     done = set((d.settings or {}).get("quick_done", {}).get(str(entry.id), []))

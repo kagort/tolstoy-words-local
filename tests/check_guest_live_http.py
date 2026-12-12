@@ -86,7 +86,11 @@ def extra_tools(client, other):
         ("/guest/texts/1/stats?noprop=1&stop=ru", "Не учитывать имена собственные"),
     ):
         _, body = client.call(path)
-        assert marker in body and "/export/" not in body, path
+        assert marker in body, path
+        if "tab=profile" in path:
+            assert all(link.startswith("profile.") for link in re.findall(r'href="/export/([^"]+)', body))
+        else:
+            assert "/export/" not in body, path
     _, stats = other.call("/guest/texts/1/stats")
     assert "лексическое разнообразие" in stats and "Частотный словарь" in stats
     client.call("/guest/api/entities/mentions?" + urlencode({"name": "Севастополь"}))
@@ -122,6 +126,33 @@ def remembered_selection():
         guest.end()
 
 
+def zipf_concordance():
+    guest = Client()
+    try:
+        guest.start()
+        guest.add([{"body": "Море, море! " * 11 + "Лес."}, {"body": "Море и горы."}])
+        guest.wait()
+        page = guest.call("/texts/1/stats")[1]
+        assert 'class="guest-register" href="/register" target="_blank"' in page
+        before = guest.call("/guest/status")[1]["texts"]
+        form = guest.call("/register")[1]
+        assert 'name="full_name"' in form and 'class="guest-register"' not in form
+        assert guest.call("/guest/status")[1]["texts"] == before
+        path = "/api/texts/1/zipf/1"
+        first = guest.call(path)[1]
+        assert first["lemma"] == "море" and first["count"] == 22
+        assert len(first["items"]) == 20
+        assert first["items"][0]["match"] == "Море" and first["items"][1]["match"] == "море"
+        second = guest.call(path + "?page=2")[1]
+        assert second["offset"] == 20 and len(second["items"]) == 2
+        guest.call(path + "?page=3", expected=404)
+        guest.call("/api/texts/1/zipf/0", expected=404)
+        assert not guest.call("/guest/status")[1]["dictionaries"]
+        print("Zipf concordance OK")
+    finally:
+        guest.end()
+
+
 def quick_analysis():
     guest = Client()
     try:
@@ -150,6 +181,15 @@ def quick_analysis():
         assert guest.wait()["dictionaries"][1]["count"] == 1
         _, profile = guest.call("/guest/analysis?tab=profile&dictionary_id=2")
         assert "Синтаксические роли слова" in profile
+        from html import unescape
+
+        url = unescape(re.search(r'href="(/export/profile.json[^"]+)"', profile).group(1))
+        assert guest.call(url)[1]["parameters"]["Слово"] == "видеть"
+        guest.call("/ui/classic")
+        classic = guest.call("/analysis?tab=profile&dictionary_id=2")[1]
+        assert "/export/profile.xlsx" in classic and "/export/profile.csv" in classic
+        assert guest.call(unescape(re.search(r'href="(/export/profile.json[^"]+)"', classic).group(1)))[1]["Роли"]
+        guest.call("/ui/v2")
         guest.form("/analysis/quick", {**fields, "body": "Ветер дул. Волна шла. " * 2500})
         used = sum(text["count"] for text in guest.wait()["texts"])
         available = 25000 - used
@@ -231,6 +271,7 @@ def main():
         a.call("/static-vendor/plotly.min.js")
         assert "Обзор" in b.call("/guest/dashboard")[1]  # dashboard without dictionary
         extra_tools(a, b)
+        zipf_concordance()
         quick_analysis()
         print("Guest tools, stop-list isolation, 10000/10001 quick and 25000/25001 session limits: OK", flush=True)
         print("5/6 text and dictionary boundaries, isolation, results and no-hit/no-dictionary views: OK", flush=True)

@@ -66,7 +66,21 @@
       <tr><td>Длинные слова (4 и более слогов)</td><td class="num">{{ sz.long_words_pct }}%</td></tr>
     </table>
   </div>
-  <div class="panel"><h3 style="margin-top:0">Закон Ципфа: частота леммы от её ранга (логарифмические шкалы)</h3><div id="ch-zipf" class="chart" style="min-height:300px"></div></div>
+  <div class="panel"><h3 style="margin-top:0">Закон Ципфа: частота леммы от её ранга (логарифмические шкалы)</h3><div id="ch-zipf" class="chart" style="min-height:300px"></div>
+    <p class="help">Наведите на точку, чтобы увидеть лемму и её основную часть речи. Нажмите, чтобы открыть конкорданс по этому тексту.</p>
+    <dialog id="zipf-contexts" class="fb-dialog" aria-labelledby="zipf-title" style="width:min(760px, 92vw);overflow-wrap:anywhere">
+      <form method="dialog" class="row">
+        <h3 id="zipf-title" style="margin:0"></h3><div class="spacer"></div>
+        <button class="secondary small" autofocus>Закрыть</button>
+      </form>
+      <div class="row">
+        <button type="button" class="secondary small" id="zipf-prev">← Назад</button>
+        <span id="zipf-status" role="status"></span>
+        <button type="button" class="secondary small" id="zipf-next">Далее →</button>
+      </div>
+      <ol id="zipf-lines" style="max-height:50vh;overflow:auto;padding-left:3rem"></ol>
+    </dialog>
+  </div>
 </div>
 <div class="grid cols-2">
   <div class="panel"><h3 style="margin-top:0">Частотный спектр: сколько лемм встречается 1, 2, 3… раза</h3><div id="ch-spectrum" class="chart" style="min-height:280px"></div></div>
@@ -179,9 +193,61 @@
   const posLabels = {{ POS_LABELS|tojson }};
   const accent = cssVar('--accent'), muted = cssVar('--muted');
   const zipf = st.frequency.zipf;
+  const percent = new Intl.NumberFormat('ru-RU', {style: 'percent', maximumSignificantDigits: 3});
+  const labels = zipf.map(([, count, lemma, pos]) => [
+    lemma.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+    posLabels[pos] || pos, percent.format(count / st.size.words)
+  ]);
   drawChart('ch-zipf', [{ type: 'scatter', mode: 'markers', x: zipf.map(p => p[0]), y: zipf.map(p => p[1]), marker: { size: 4, color: accent },
-    hovertemplate: 'ранг %{x}: частота %{y}<extra></extra>' }],
+    customdata: labels, hoverlabel: {align: 'left'},
+    hovertemplate: '<b>%{customdata[0]}</b><br>%{customdata[1]}<br>Ранг %{x}<br>Частота %{y}<br>Доля в тексте %{customdata[2]}<extra></extra>' }],
     { xaxis: { type: 'log', title: 'ранг (log)' }, yaxis: { type: 'log', title: 'частота (log)' }, margin: { l: 60, r: 10, t: 10, b: 50 } });
+  const dialog = document.getElementById('zipf-contexts');
+  const lines = document.getElementById('zipf-lines');
+  const status = document.getElementById('zipf-status');
+  const prev = document.getElementById('zipf-prev'), next = document.getElementById('zipf-next');
+  let loading;
+  dialog.addEventListener('close', () => loading?.abort());
+  async function showContexts(point, page) {
+    const [rank, count, lemma] = point;
+    loading?.abort();
+    loading = new AbortController();
+    const {signal} = loading;
+    document.getElementById('zipf-title').textContent = 'Конкорданс «' + lemma + '»';
+    prev.disabled = next.disabled = true;
+    lines.replaceChildren();
+    status.textContent = 'Загрузка…';
+    if (!dialog.open) dialog.showModal();
+    try {
+      const response = await fetch(`/api/texts/{{ doc.id }}/zipf/${rank}?page=${page}`, {signal});
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (signal.aborted) return;
+      if (data.lemma !== lemma || data.count !== count || !data.items.length) throw new Error();
+      lines.start = data.offset + 1;
+      for (const item of data.items) {
+        const row = document.createElement('li');
+        const mark = document.createElement('mark');
+        mark.textContent = item.match;
+        row.append(item.left, mark, item.right);
+        row.title = 'Предложение № ' + item.number;
+        lines.append(row);
+      }
+      lines.scrollTop = 0;
+      const end = data.offset + data.items.length;
+      status.textContent = `${lines.start}–${end} из ${count}`;
+      prev.disabled = page === 1;
+      next.disabled = end >= count;
+      prev.onclick = () => showContexts(point, page - 1);
+      next.onclick = () => showContexts(point, page + 1);
+    } catch {
+      if (!signal.aborted) status.textContent = 'Не удалось загрузить контексты. Обновите страницу.';
+    }
+  }
+  document.getElementById('ch-zipf').on?.('plotly_click', event => {
+    const point = zipf[event.points[0]?.pointNumber];
+    if (point) showContexts(point, 1);
+  });
   const sp = st.frequency.spectrum;
   drawChart('ch-spectrum', [{ type: 'bar', x: sp.map(p => p[0]), y: sp.map(p => p[1]), marker: { color: accent },
     hovertemplate: '%{y} лемм встречаются %{x} раз<extra></extra>' }],

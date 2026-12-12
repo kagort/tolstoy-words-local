@@ -16,11 +16,11 @@ from app.web.deps import render
 router = APIRouter()
 
 
-def form(request, *, title="", body="", dictionary="", error=None, status=200):
+def form(request, *, title="", body="", dictionary="", error=None, status=200, guest_limit=""):
     is_guest = not request.session.get("user")
     response = render(
         request, "quick_analysis.html", pasted_title=title, body=body, dictionary=dictionary,
-        error=error, is_guest=is_guest, guest_available=bool(settings.guest_database_url),
+        error=error, guest_limit=guest_limit, is_guest=is_guest, guest_available=bool(settings.guest_database_url),
         text_limit=guests.TEXT_LIMIT,
         quick_csrf=request.session.setdefault("quick_csrf", secrets.token_urlsafe(32)),
     )
@@ -84,7 +84,8 @@ def quick_submit(request: Request, body: str = Form(...), dictionary: str = Form
             with SessionLocal() as db:
                 text_id, dictionary_id = save(db, title, body, entries)
     except HTTPException as exc:
-        return form(request, title=title, body=body, dictionary=dictionary, error=exc.detail, status=exc.status_code)
+        return form(request, title=title, body=body, dictionary=dictionary, error=exc.detail, status=exc.status_code,
+                    guest_limit=exc.detail if is_guest and isinstance(exc, guests.MaterialLimit) else "")
     query = {"quick": 1}
     if dictionary_id:
         query["dictionary_id"] = dictionary_id

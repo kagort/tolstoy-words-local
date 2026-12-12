@@ -240,9 +240,4 @@ body.v2 { font: 15px/1.55 var(--font-sans); background: var(--bg); color: var(--
 .v2 .side-brand.dive:hover .splash circle:nth-child(2n) { animation-delay: .56s; }
 @keyframes qv-splash { 0% { opacity: .95; transform: translate(0,0) scale(.5); } 60% { opacity: .85; }
   100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1); } }
-.v2 .side-brand .side-sub { display: grid; white-space: nowrap; }
-.v2 .side-sub > span { grid-area: 1 / 1; transition: opacity .35s ease, transform .35s ease; }
-.v2 .side-sub .en { opacity: 0; transform: translateY(4px); }
-.v2 .side-brand.dive:hover .side-sub .ru, .v2 .side-brand.dive:focus-visible .side-sub .ru { opacity: 0; transform: translateY(-4px); }
-.v2 .side-brand.dive:hover .side-sub .en, .v2 .side-brand.dive:focus-visible .side-sub .en { opacity: 1; transform: none; transition-delay: .25s; }
 @media (prefers-reduced-motion: reduce) { .v2 .logo .fish, .v2 .logo .wave, .v2 .logo .splash circle { animation: none !important; } }
