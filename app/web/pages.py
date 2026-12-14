@@ -1207,20 +1207,25 @@ async def entities_hide(request: Request, db: Session = Depends(get_session)):
 @router.post("/entities/etype")
 def entities_etype(request: Request, names: list[str] = Form([]), names_all: str = Form(""), etype: str = Form(""),
                    back: str = Form("/analysis?tab=entities"), db: Session = Depends(get_session)):
-    """Перенести отмеченные имена в другой класс (персона, место, организация)."""
-    from app.services.entities import ETYPE_ONE, set_etype
+    """Сменить класс имён из указателя или географии, либо скрыть ошибочное имя."""
+    from app.services.entities import ETYPE_ONE, set_etype, set_hidden
     from app.services.matching import flag_name_hits
 
     names = _names_from_form(names, names_all)
     if not names:
         flash(request, "Отметьте имена в указателе", "error")
+    elif etype and etype != "hide" and etype not in ETYPE_ONE:
+        flash(request, "Неизвестный класс имени", "error")
     else:
-        tids = set_etype(db, names, etype or None)
+        tids = set_hidden(db, names, True) if etype == "hide" else set_etype(db, names, etype or None)
         db.flush()
         if tids:
             flag_name_hits(db, text_ids=tids)
         db.commit()
-        flash(request, f"Класс «{ETYPE_ONE.get(etype, 'как определила модель')}»: имён {len(names)}", "success")
+        if etype == "hide":
+            flash(request, "Имя скрыто во всех текстах. Вернуть его можно в разделе «Имена» → «Скрытые».", "success")
+        else:
+            flash(request, f"Класс «{ETYPE_ONE.get(etype, 'как определила модель')}»: имён {len(names)}", "success")
     return redirect(back if back.startswith("/") else "/analysis?tab=entities")
 
 

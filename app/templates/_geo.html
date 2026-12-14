@@ -43,6 +43,20 @@
 
 {% macro place_form(p) %}
 <details><summary class="small">править</summary>
+  <form method="post" action="/entities/etype" class="small" style="margin-top:4px">
+    <input type="hidden" name="names" value="{{ p.name }}">
+    <input type="hidden" name="back" value="{{ back }}">
+    <label>Класс имени
+      <select name="etype">
+        <option value="LOC" selected>Место</option>
+        <option value="PER">Персона</option>
+        <option value="ORG">Организация и прочее</option>
+        <option value="hide">Не имя — скрыть</option>
+      </select>
+    </label>
+    <p class="help">Правка действует во всех текстах. Вернуть имя можно на вкладке «Имена».</p>
+    <button class="small" type="submit">Применить к имени</button>
+  </form>
   <form method="post" action="/places" class="small" style="margin-top:4px">
     <input type="hidden" name="name" value="{{ p.name }}"><input type="hidden" name="back" value="{{ back }}">
     <label>Вид объекта (справочник подберёт подходящий вариант: «Монблан» — гора, а не город)</label>
@@ -78,8 +92,7 @@
       {% for p in geo.unresolved %}<tr><td><strong>{{ p.name }}</strong></td><td class="num">{{ p.count }}</td><td class="small muted">{{ p.label }}</td>
         <td>{{ place_form(p) }}</td></tr>{% endfor %}
     </table>
-    <p class="help">Чаще всего это выдуманные места, ошибки распознавания (фамилия вместо города) или редкие названия. Ошибочные имена
-      удобнее скрыть или переклассифицировать на вкладке «Имена» — тогда они исчезнут и отсюда.</p>
+    <p class="help">Если за место принята фамилия или другое название, нажмите «править» и измените класс имени.</p>
     {% else %}<p class="muted">Все места выборки нашлись в справочнике.</p>{% endif %}
   </div>
 </div>
