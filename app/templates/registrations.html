@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Заявки на регистрацию{% endblock %}
+{% block content %}
+<h1>Заявки на регистрацию</h1>
+{% for item in applications %}
+<form method="post" action="/admin/registrations/{{ item.id }}" class="panel row">
+  <input type="hidden" name="token" value="{{ token }}">
+  <div style="overflow-wrap:anywhere">
+    <strong>{{ item.full_name or item.username }}</strong>
+    {% if item.email %}
+    <p>{{ item.username }} · {{ item.email }}</p>
+    {% if item.organization %}<p>{{ item.organization }}</p>{% endif %}
+    {% if item.interests %}<p>{{ item.interests }}</p>{% endif %}
+    <p class="small muted">Согласие получено · редакция {{ item.consent_record.version }}{% if item.consent_record.draft %} · тест{% endif %}</p>
+    <p class="help">После решения анкета и адрес почты будут удалены. При необходимости свяжитесь с заявителем заранее.</p>
+    {% else %}<p>Анкета отсутствует. Потребуется новая заявка.</p>{% endif %}
+  </div>
+  <time>{{ item.requested_at.strftime('%d.%m.%Y %H:%M UTC') }}</time>
+  {% if item.email and item.consent_record %}<button name="decision" value="approve">Одобрить</button>{% endif %}
+  <button class="secondary" name="decision" value="reject" onclick="return confirm('Удалить заявку и освободить логин?')">Отклонить</button>
+</form>
+{% else %}<p>Новых заявок нет.</p>{% endfor %}
+{% endblock %}

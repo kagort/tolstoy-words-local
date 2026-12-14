@@ -7,7 +7,7 @@
   <div><label>Расстояние{{ term('cosine_delta') }}</label><select name="kind" form="sel-form">{% for k, v in DISTANCES.items() %}<option value="{{ k }}" {{ 'selected' if sty.kind == k }}>{{ v }}</option>{% endfor %}</select></div>
   <div><label>Кто автор? — спорный текст</label><select name="target" form="sel-form"><option value="">— не выбран —</option>{% for t in sty_texts %}<option value="{{ t.id }}" {{ 'selected' if t.id == sty_target }}>{% if t.author %}{{ t.author }}, {% endif %}«{{ t.title }}»</option>{% endfor %}</select></div>
   <div class="shrink"><button type="submit" form="sel-form">Показать</button></div>
-  {% if sty.matrix %}<div class="shrink">Скачать: <a href="/export/stylometry.xlsx{{ qs(request) }}">XLSX</a></div>{% endif %}
+{% if not workspace_guest %}  {% if sty.matrix %}<div class="shrink">Скачать: <a href="/export/stylometry.xlsx{{ qs(request) }}">XLSX</a></div>{% endif %}{% endif %}
 </div>
 <p class="help">Метод Delta (Burrows, 2002) сравнивает тексты по относительным частотам {{ sty.mfw }} самых частых слов выборки — в основном служебных («и», «в», «не», «что»…),
   употребление которых автор почти не контролирует. Стоп-слова здесь не применяются. Автор текста берётся из его сведений (поле «Автор»).
@@ -89,7 +89,7 @@ document.addEventListener('DOMContentLoaded', function () {
       list.querySelectorAll('.check-item').forEach(l => { l.style.display = !q || l.textContent.toLowerCase().includes(q) || l.querySelector('input').checked ? '' : 'none'; }); });
   })();
   </script>
-  <p><button type="submit" form="sel-form">Сравнить</button>{% if tc and tc.texts|length > 1 %} · Скачать: <a href="/export/textcmp.xlsx{{ qs(request) }}">XLSX</a>{% endif %}</p>
+  <p><button type="submit" form="sel-form">Сравнить</button>{% if not workspace_guest and tc and tc.texts|length > 1 %} · Скачать: <a href="/export/textcmp.xlsx{{ qs(request) }}">XLSX</a>{% endif %}</p>
 </div>
 {% if tc and tc.texts|length > 1 %}
 <div class="grid cols-2">

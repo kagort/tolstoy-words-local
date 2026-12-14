@@ -17,7 +17,7 @@ from app.models import Dictionary, Hit, SentenceRow, TextDoc, TokenRow
 from app.nlp.tree import norm, parse_feats
 from app.services.stats import ipm
 
-STATS_VERSION = "3"
+STATS_VERSION = "4"
 POOL_SIZE = 600
 TOP_LISTS = (("top_all", None, 30), ("top_noun", {"NOUN"}, 20), ("top_propn", {"PROPN"}, 15), ("top_verb", {"VERB"}, 20),
              ("top_adj", {"ADJ"}, 20), ("top_adv", {"ADV"}, 15))
@@ -130,7 +130,8 @@ def compute(session: Session, text_id: int) -> dict:
     lemma_pos = {}
     for r in rows:
         lemma_pos.setdefault(r.lemma_norm, Counter())[r.upos] += 1
-    freqs_sorted = sorted(lemma_freq.values(), reverse=True)
+    ranked = lemma_freq.most_common()
+    freqs_sorted = [count for _, count in ranked]
     n_types_forms = len({w.lower().replace("ё", "е") for w in words})
     n_lemmas = len(lemma_freq)
     hapax = sum(1 for f in lemma_freq.values() if f == 1)
@@ -139,7 +140,7 @@ def compute(session: Session, text_id: int) -> dict:
 
     def top(pos_set: set[str] | None, k: int = 25):
         items = []
-        for lemma, f in lemma_freq.most_common():
+        for lemma, f in ranked:
             main_pos = lemma_pos[lemma].most_common(1)[0][0]
             if pos_set is None or main_pos in pos_set:
                 items.append({"lemma": lemma, "count": f, "ipm": round(ipm(f, n_words), 1), "pos": main_pos})
@@ -172,7 +173,8 @@ def compute(session: Session, text_id: int) -> dict:
         "top_adv": top({"ADV"}, 15),
         # запас частотных лемм — из него списки пересобираются при фильтре стоп-слов (frequency_lists)
         "pool": top(None, POOL_SIZE),
-        "zipf": [[r, f] for r, f in enumerate(freqs_sorted[:2000], start=1)],
+        "zipf": [[rank, count, lemma, lemma_pos[lemma].most_common(1)[0][0]]
+                 for rank, (lemma, count) in enumerate(ranked[:2000], start=1)],
         "spectrum": [[m, spectrum[m]] for m in sorted(spectrum)[:15]],
     }
 
@@ -300,16 +302,40 @@ def compute(session: Session, text_id: int) -> dict:
     }
 
 
-def dictionary_dynamics(session: Session, text_id: int, n_sent: int, seg_words: list[int]) -> list[dict]:
+def zipf_contexts(session: Session, text_id: int, lemma: str, offset: int, limit: int):
+    """One context per token, using the same normalized lemma and exclusions as compute()."""
+    t, s = TokenRow, SentenceRow
+    rows = session.execute(
+        select(s.idx, s.text, t.start_char, t.end_char)
+        .join(t, t.sentence_id == s.id)
+        .where(s.text_id == text_id, t.text_id == text_id, t.lemma_norm == lemma, t.upos.not_in(NON_WORD))
+        .order_by(s.idx, t.idx).offset(offset).limit(limit)
+    )
+    items = []
+    for number, sentence, start, end in rows:
+        items.append({
+            "number": number,
+            "left": ("…" if start > 100 else "") + sentence[max(0, start - 100):start],
+            "match": sentence[start:end],
+            "right": sentence[end:end + 100] + ("…" if len(sentence) > end + 100 else ""),
+        })
+    return items
+
+
+def dictionary_dynamics(session: Session, text_id: int, n_sent: int, seg_words: list[int], *, noprop: bool = False) -> list[dict]:
     """Плотность слов каждого словаря по ходу текста (ipm в каждой из 20 частей). Не кэшируется: словари меняются."""
     S = SentenceRow
+    valid = (Hit.is_valid.is_(None)) | (Hit.is_valid.is_(True))
+    if noprop:
+        from app.services.analytics import VALID_NOPROP
+
+        valid = VALID_NOPROP
     bucket = func.least(SEGMENTS - 1, func.floor((S.idx - 1) * SEGMENTS / float(max(n_sent, 1)))).cast(Integer)
     out = []
     for d in session.scalars(select(Dictionary).order_by(Dictionary.id)):
         cnt = dict(session.execute(
             select(bucket, func.count()).select_from(Hit).join(S, S.id == Hit.sentence_id)
-            .where(Hit.text_id == text_id, Hit.dictionary_id == d.id,
-                   (Hit.is_valid.is_(None)) | (Hit.is_valid.is_(True)))
+            .where(Hit.text_id == text_id, Hit.dictionary_id == d.id, valid)
             .group_by(bucket)
         ).all())
         if cnt:
@@ -317,7 +343,7 @@ def dictionary_dynamics(session: Session, text_id: int, n_sent: int, seg_words: 
     return out
 
 
-def get_stats(session: Session, text_id: int, refresh: bool = False) -> dict | None:
+def get_stats(session: Session, text_id: int, refresh: bool = False, *, noprop: bool = False) -> dict | None:
     doc = session.get(TextDoc, text_id)
     if doc is None or doc.status != "ready":
         return None
@@ -328,17 +354,18 @@ def get_stats(session: Session, text_id: int, refresh: bool = False) -> dict | N
         session.commit()
     stats = dict(stats)
     stats["dynamics"] = {**stats["dynamics"],
-                         "dictionaries": dictionary_dynamics(session, text_id, stats["size"]["sentences"], stats["dynamics"]["seg_words"])}
+                         "dictionaries": dictionary_dynamics(session, text_id, stats["size"]["sentences"],
+                                                             stats["dynamics"]["seg_words"], noprop=noprop)}
     return stats
 
 
-def frequency_lists(stats: dict, stop: frozenset[str] = frozenset()) -> dict:
+def frequency_lists(stats: dict, stop: frozenset[str] = frozenset(), *, noprop: bool = False) -> dict:
     """Частотные списки портрета без стоп-слов (пересобираются из запаса `pool`, кэш не пересчитывается)."""
     fq = dict(stats.get("frequency") or {})
     pool = fq.get("pool")
-    if not stop or not pool:
+    if not (stop or noprop) or not pool:
         return fq
-    items = [x for x in pool if norm(x["lemma"]) not in stop]
+    items = [x for x in pool if norm(x["lemma"]) not in stop and (not noprop or x["pos"] != "PROPN")]
     for key, pos_set, k in TOP_LISTS:
         fq[key] = [x for x in items if pos_set is None or x["pos"] in pos_set][:k]
     return fq

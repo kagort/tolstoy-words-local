@@ -128,7 +128,7 @@
     </form>
     <p class="row">
       <form class="inline shrink" method="post" action="/dictionaries/{{ d.id }}/rematch"><button class="secondary" type="submit" title="все тексты области словаря">Пересчитать вхождения{{ ' (все тексты)' if not scope else '' }}</button></form>
-      <a class="btn secondary shrink" href="/export/dictionary/{{ d.id }}.csv">Скачать словарь (CSV)</a>
+{% if not workspace_guest %}      <a class="btn secondary shrink" href="/export/dictionary/{{ d.id }}.csv">Скачать словарь (CSV)</a>{% endif %}
       <form class="inline shrink" method="post" action="/dictionaries/{{ d.id }}/delete" onsubmit="return confirm('{{ owner_note(d, user, 'Этот словарь создал(а)') }}Удалить словарь целиком?')"><button class="danger" type="submit">Удалить словарь</button></form>
     </p>
   </div>

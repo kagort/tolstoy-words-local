@@ -129,7 +129,7 @@
       <p class="dv2-say">{{ v.quality.say }}</p>
       <ul class="dv2-check">{% for i in v.quality['items'] %}
         <li class="{{ 'ok' if i.ok else 'bad' }}"><span class="mark" aria-hidden="true">{{ '✓' if i.ok else '!' }}</span>{{ i.text }}
-          <span class="muted small">— {% if i.href and not standalone %}<a href="{{ i.href }}">{{ i.hint }}</a>{% else %}{{ i.hint }}{% endif %}</span></li>{% endfor %}</ul>
+          <span class="muted small">— {% if guest_mode and i.href %}Дополнительная проверка доступна после регистрации.{% elif i.href and not standalone %}<a href="{{ i.href }}">{{ i.hint }}</a>{% else %}{{ i.hint }}{% endif %}</span></li>{% endfor %}</ul>
     </section>
 
     {% if v.quotes %}<section class="dv2-sec panel" id="s-quotes">

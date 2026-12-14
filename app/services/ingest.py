@@ -46,6 +46,11 @@ def create_text(
     extra_meta: dict | None = None,
 ) -> TextDoc:
     raw = extract_text(filename, data)
+    if session.info.get("guest_workspace"):
+        from app.services import guests
+
+        count = guests.validate_text(raw, title or "", guests.TEXT_LIMIT)
+        guests.check_material_capacity(session, [count], 0, require_idle=False)
     doc = TextDoc(
         title=(title or filename.rsplit(".", 1)[0]).strip()[:500],
         author=(author or None),

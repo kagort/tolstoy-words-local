@@ -120,7 +120,7 @@ document.addEventListener('DOMContentLoaded', function () {
   <div class="shrink"><button type="submit" form="sel-form">Построить</button></div>
   <div class="muted small">Темы находятся автоматически (неотрицательное матричное разложение, NMF) по фрагментам текстов выборки ~1000 слов; учитываются знаменательные леммы{{ ' без стоп-слов' if sel.stop }}.
     Название темы придумывает исследователь по её словам.</div>
-  {% if tp and tp.topics %}<div class="shrink">Скачать: <a href="/export/topics.xlsx{{ qs(request) }}">XLSX</a></div>{% endif %}
+{% if not workspace_guest %}  {% if tp and tp.topics %}<div class="shrink">Скачать: <a href="/export/topics.xlsx{{ qs(request) }}">XLSX</a></div>{% endif %}{% endif %}
 </div>
 {% if tp_too_big %}<div class="panel muted">В выборке {{ tp_too_big }} слов — больше 3 млн. Сузьте выборку текстов (панель «Выборка»).</div>
 {% elif tp and tp.topics %}

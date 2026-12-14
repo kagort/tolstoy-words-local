@@ -1,6 +1,10 @@
-{% extends "base.html" %}
+{% extends "base_v2.html" if guest_mode else "base.html" %}
 {% block title %}Портрет: {{ doc.title }}{% endblock %}
-{% block head %}<script src="/static-vendor/plotly.min.js"></script>{% endblock %}
+{% block head %}
+<script src="/static-vendor/plotly.min.js"></script>
+{% if guest_mode %}<link rel="stylesheet" href="/static/guest-preview.css?v={{ asset_version }}">{% endif %}
+{% if request.query_params.get('quick') and doc.status in ('queued', 'processing') %}<meta http-equiv="refresh" content="5">{% endif %}
+{% endblock %}
 {% macro bars(values, key='pct', label='label') %}
   <table class="small">
   {% for v in values %}
@@ -11,17 +15,25 @@
   </table>
 {% endmacro %}
 {% block content %}
-<p><a href="/texts/{{ doc.id }}">← Карточка текста</a></p>
+{% if guest_mode %}{% include "_guest_nav.html" %}{% else %}<p><a href="/texts/{{ doc.id }}">← Карточка текста</a></p>{% endif %}
 <h1>Статистический портрет: «{{ doc.title }}»</h1>
 <p class="muted">{{ doc.author or '' }}{{ ', ' ~ doc.years if doc.years }}{{ ', ' ~ doc.genre if doc.genre }} · конвейер: {{ doc.pipeline_version }}</p>
 
 {% if not st %}
-<div class="panel muted">Текст ещё не разобран — статистика появится после завершения разбора.</div>
+{% if doc.status == 'error' %}
+<div class="panel flash error">При разборе текста произошла ошибка. <a href="{{ '/guest' if guest_mode else '/jobs' }}">Посмотреть задачи</a></div>
 {% else %}
+<div class="panel muted">Текст ещё не разобран. Статистика появится после завершения разбора.</div>
+{% endif %}
+{% else %}
+{% set quick_dict = request.query_params.get('dictionary_id', '') %}
+{% if request.query_params.get('quick') and quick_dict.isdigit() %}
+  <p><a class="btn secondary" href="{{ '/guest/dashboard' if guest_mode else '/analysis' }}?texts={{ doc.id }}&amp;dictionary_id={{ quick_dict }}">Анализ со словарём</a></p>
+{% endif %}
 <div class="row" style="margin-bottom:12px">
   <div class="muted small">Все показатели считаются по словоупотреблениям (без знаков препинания) и леммам. Наведите на <span style="border-bottom:1px dotted">подчёркнутый</span> термин — появится пояснение.</div>
-  <div class="shrink">Скачать: <a href="/export/text/{{ doc.id }}/stats.xlsx">XLSX</a> · <a href="/export/text/{{ doc.id }}/stats.json">JSON</a> ·
-    <a href="?refresh=1" title="пересчитать статистику">пересчитать</a></div>
+  {% if not guest_mode %}<div class="shrink">{% if not workspace_guest %}Скачать: <a href="/export/text/{{ doc.id }}/stats.xlsx">XLSX</a> · <a href="/export/text/{{ doc.id }}/stats.json">JSON</a> · {% endif %}
+    <a href="?refresh=1" title="пересчитать статистику">пересчитать</a></div>{% endif %}
 </div>
 
 {% set sz, lx, sx, mo, rd = st.size, st.lexical, st.syntax, st.morphology, st.readability %}
@@ -54,7 +66,21 @@
       <tr><td>Длинные слова (4 и более слогов)</td><td class="num">{{ sz.long_words_pct }}%</td></tr>
     </table>
   </div>
-  <div class="panel"><h3 style="margin-top:0">Закон Ципфа: частота леммы от её ранга (логарифмические шкалы)</h3><div id="ch-zipf" class="chart" style="min-height:300px"></div></div>
+  <div class="panel"><h3 style="margin-top:0">Закон Ципфа: частота леммы от её ранга (логарифмические шкалы)</h3><div id="ch-zipf" class="chart" style="min-height:300px"></div>
+    <p class="help">Наведите на точку, чтобы увидеть лемму и её основную часть речи. Нажмите, чтобы открыть конкорданс по этому тексту.</p>
+    <dialog id="zipf-contexts" class="fb-dialog" aria-labelledby="zipf-title" style="width:min(760px, 92vw);overflow-wrap:anywhere">
+      <form method="dialog" class="row">
+        <h3 id="zipf-title" style="margin:0"></h3><div class="spacer"></div>
+        <button class="secondary small" autofocus>Закрыть</button>
+      </form>
+      <div class="row">
+        <button type="button" class="secondary small" id="zipf-prev">← Назад</button>
+        <span id="zipf-status" role="status"></span>
+        <button type="button" class="secondary small" id="zipf-next">Далее →</button>
+      </div>
+      <ol id="zipf-lines" style="max-height:50vh;overflow:auto;padding-left:3rem"></ol>
+    </dialog>
+  </div>
 </div>
 <div class="grid cols-2">
   <div class="panel"><h3 style="margin-top:0">Частотный спектр: сколько лемм встречается 1, 2, 3… раза</h3><div id="ch-spectrum" class="chart" style="min-height:280px"></div></div>
@@ -63,10 +89,12 @@
 
 <h2 id="freq">Частотный словарь</h2>
 <form method="get" action="#freq" class="panel row">
-  <div><label>Стоп-слова <a href="/stopwords" class="small">(списки)</a></label>
+  <div><label>Стоп-слова <a href="{{ '/guest/stopwords' if guest_mode else '/stopwords' }}" class="small">(списки)</a></label>
     <select name="stop" onchange="this.form.submit()">{% for o in stop_options %}<option value="{{ o.value }}" {{ 'selected' if o.value == stop }}>{{ o.label }}</option>{% endfor %}</select></div>
-  <div class="muted small">Стоп-слова скрываются только из частотных списков ниже; остальные показатели считаются по всему тексту.</div>
-  <div class="shrink small">Скачать: <a href="/export/text/{{ doc.id }}/stats.xlsx{{ '?stop=' ~ stop if stop }}">XLSX</a></div>
+  <div class="shrink"><label class="check"><input type="checkbox" name="noprop" value="1" {{ 'checked' if noprop }} onchange="this.form.submit()"> Не учитывать имена собственные</label></div>
+  {% if request.query_params.get('quick') %}<input type="hidden" name="quick" value="1"><input type="hidden" name="dictionary_id" value="{{ quick_dict }}">{% endif %}
+  <div class="muted small">Фильтры меняют частотные списки{% if guest_mode %}. Исключение имён влияет и на динамику тематической лексики{% endif %}. Общие показатели считаются по всему тексту.</div>
+  {% if not guest_mode and not workspace_guest %}<div class="shrink small">Скачать: <a href="/export/text/{{ doc.id }}/stats.xlsx{{ '?stop=' ~ stop if stop }}">XLSX</a></div>{% endif %}
 </form>
 <div class="panel"><h3 style="margin-top:0">30 самых частых лемм ({{ 'без стоп-слов' if stop else 'все части речи' }})</h3><div id="ch-top" class="chart" style="min-height:620px"></div></div>
 <div class="grid cols-2">
@@ -112,7 +140,7 @@
 {% if st.levels and st.levels.fast %}
 <p class="help">Синтаксические показатели посчитаны по смешанному разбору: точный разбор — {{ st.levels.precise }} предложений (со словами словарей),
   предварительный (быстрым парсером) — {{ st.levels.fast }}. Для сравнения текстов между собой этого обычно достаточно;
-  для публикации нажмите «Точный разбор всего текста» в <a href="/texts/{{ doc.id }}">карточке текста</a>.</p>
+  {% if guest_mode %}точный разбор всего текста доступен после регистрации.{% else %}для публикации нажмите «Точный разбор всего текста» в <a href="/texts/{{ doc.id }}">карточке текста</a>.{% endif %}</p>
 {% endif %}
 <div class="grid cols-2">
   <div class="panel">
@@ -165,9 +193,61 @@
   const posLabels = {{ POS_LABELS|tojson }};
   const accent = cssVar('--accent'), muted = cssVar('--muted');
   const zipf = st.frequency.zipf;
+  const percent = new Intl.NumberFormat('ru-RU', {style: 'percent', maximumSignificantDigits: 3});
+  const labels = zipf.map(([, count, lemma, pos]) => [
+    lemma.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+    posLabels[pos] || pos, percent.format(count / st.size.words)
+  ]);
   drawChart('ch-zipf', [{ type: 'scatter', mode: 'markers', x: zipf.map(p => p[0]), y: zipf.map(p => p[1]), marker: { size: 4, color: accent },
-    hovertemplate: 'ранг %{x}: частота %{y}<extra></extra>' }],
+    customdata: labels, hoverlabel: {align: 'left'},
+    hovertemplate: '<b>%{customdata[0]}</b><br>%{customdata[1]}<br>Ранг %{x}<br>Частота %{y}<br>Доля в тексте %{customdata[2]}<extra></extra>' }],
     { xaxis: { type: 'log', title: 'ранг (log)' }, yaxis: { type: 'log', title: 'частота (log)' }, margin: { l: 60, r: 10, t: 10, b: 50 } });
+  const dialog = document.getElementById('zipf-contexts');
+  const lines = document.getElementById('zipf-lines');
+  const status = document.getElementById('zipf-status');
+  const prev = document.getElementById('zipf-prev'), next = document.getElementById('zipf-next');
+  let loading;
+  dialog.addEventListener('close', () => loading?.abort());
+  async function showContexts(point, page) {
+    const [rank, count, lemma] = point;
+    loading?.abort();
+    loading = new AbortController();
+    const {signal} = loading;
+    document.getElementById('zipf-title').textContent = 'Конкорданс «' + lemma + '»';
+    prev.disabled = next.disabled = true;
+    lines.replaceChildren();
+    status.textContent = 'Загрузка…';
+    if (!dialog.open) dialog.showModal();
+    try {
+      const response = await fetch(`/api/texts/{{ doc.id }}/zipf/${rank}?page=${page}`, {signal});
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (signal.aborted) return;
+      if (data.lemma !== lemma || data.count !== count || !data.items.length) throw new Error();
+      lines.start = data.offset + 1;
+      for (const item of data.items) {
+        const row = document.createElement('li');
+        const mark = document.createElement('mark');
+        mark.textContent = item.match;
+        row.append(item.left, mark, item.right);
+        row.title = 'Предложение № ' + item.number;
+        lines.append(row);
+      }
+      lines.scrollTop = 0;
+      const end = data.offset + data.items.length;
+      status.textContent = `${lines.start}–${end} из ${count}`;
+      prev.disabled = page === 1;
+      next.disabled = end >= count;
+      prev.onclick = () => showContexts(point, page - 1);
+      next.onclick = () => showContexts(point, page + 1);
+    } catch {
+      if (!signal.aborted) status.textContent = 'Не удалось загрузить контексты. Обновите страницу.';
+    }
+  }
+  document.getElementById('ch-zipf').on?.('plotly_click', event => {
+    const point = zipf[event.points[0]?.pointNumber];
+    if (point) showContexts(point, 1);
+  });
   const sp = st.frequency.spectrum;
   drawChart('ch-spectrum', [{ type: 'bar', x: sp.map(p => p[0]), y: sp.map(p => p[1]), marker: { color: accent },
     hovertemplate: '%{y} лемм встречаются %{x} раз<extra></extra>' }],

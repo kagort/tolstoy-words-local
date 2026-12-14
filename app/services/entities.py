@@ -13,7 +13,7 @@ import re
 from collections import Counter, defaultdict
 from functools import lru_cache
 
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import and_, delete, func, select, text as sql
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
@@ -111,17 +111,20 @@ def normalize(tokens: list[tuple[str, str, dict]], etype: str) -> str:
 
 def run_ner(job_id: int | None, text_id: int) -> int:
     """Задача «ner»: имена собственные одного текста (старые упоминания текста заменяются)."""
-    tagger = ner_tagger()
-    with SessionLocal() as s:
-        s.execute(delete(Entity).where(Entity.text_id == text_id))
-        s.commit()
-        sids = list(s.scalars(select(SentenceRow.id).where(SentenceRow.text_id == text_id).order_by(SentenceRow.idx)))
-    total = 0
     from app.services.ingest import _copy
+    from app.services.matching import flag_name_hits
 
-    for k in range(0, len(sids), BATCH):
-        chunk = sids[k : k + BATCH]
-        with SessionLocal() as s:
+    tagger = ner_tagger()
+    total = 0
+    with SessionLocal.begin() as s:
+        # Карта и указатель видят прежний полный набор до публикации результатов.
+        # Два извлечения одного текста не должны одновременно заменять его разметку.
+        s.execute(sql("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':' || CAST(:id AS text), 19))"),
+                  {"id": text_id})
+        s.execute(delete(Entity).where(Entity.text_id == text_id))
+        sids = list(s.scalars(select(SentenceRow.id).where(SentenceRow.text_id == text_id).order_by(SentenceRow.idx)))
+        for k in range(0, len(sids), BATCH):
+            chunk = sids[k : k + BATCH]
             texts = dict(s.execute(select(SentenceRow.id, SentenceRow.text).where(SentenceRow.id.in_(chunk))).all())
             toks = defaultdict(list)
             for sid, form, upos, feats, st, en in s.execute(
@@ -140,20 +143,16 @@ def run_ner(job_id: int | None, text_id: int) -> int:
                         continue
                     rows.append((text_id, sid, sp.type, sp.start, sp.stop, surface, norm_name))
             _copy(s, "entities", ("text_id", "sentence_id", "etype", "start_char", "end_char", "surface", "norm"), rows)
-            s.commit()
             total += len(rows)
-        if job_id:
-            set_progress(job_id, min(1.0, (k + len(chunk)) / max(len(sids), 1)),
-                         f"Имена собственные: {min(k + len(chunk), len(sids))} из {len(sids)} предложений")
-    with SessionLocal() as s:  # отметка «имена извлечены» — и для текстов, где имён нет вовсе (слияние JSONB в SQL — без гонок)
-        from sqlalchemy import text as sql
-
+            if job_id:
+                done = k + len(chunk)
+                set_progress(job_id, done / len(sids), f"Имена собственные: {done} из {len(sids)} предложений")
+        # Отметка нужна и для текстов, в которых имён не найдено.
         s.execute(sql("UPDATE texts SET meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('ner', jsonb_build_object('count', :n)) "
                       "WHERE id = :id"), {"n": total, "id": text_id})
-        from app.services.matching import flag_name_hits
-
         flag_name_hits(s, text_ids=[text_id])  # слова словаря внутри найденных имён перестают считаться
-        s.commit()
+        if job_id and not sids:
+            set_progress(job_id, 1.0)
     log.info("Текст %s: имён собственных %s", text_id, total)
     return total
 

@@ -1,20 +1,69 @@
 {% extends "base.html" %}
 {% block title %}Вход{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/guest-preview.css?v={{ file_version('guest-preview.css') }}">{% endblock %}
 {% block content %}
-<div class="panel" style="max-width:420px;margin:60px auto">
-  <h1>Вход</h1>
+<div class="welcome-shell">
+  {% include "_guest_brand.html" %}
+  <header class="welcome-heading">
+    <h1>Quotverba — инструмент для корпусных исследований</h1>
+    <p class="welcome-lead">Исследуйте лексику отдельных текстов и коллекций текстов — корпусов. Узнавайте, какие слова встречаются чаще, как распределяется тематическая лексика и чем тексты отличаются друг от друга.</p>
+  </header>
+  <div class="welcome-options">
+    <section class="panel welcome-guest" aria-labelledby="guest-title">
+      <p class="guest-eyebrow">БЕЗ РЕГИСТРАЦИИ</p>
+      <h2 id="guest-title">Попробуйте без регистрации</h2>
+      <p>Используйте инструменты анализа и скачивайте обзор, дашборд и портрет слова. Материалы удаляются при завершении сессии или после 30 минут бездействия.</p>
+      {% if guest_enabled %}
+      <form method="post" action="/guest/enter">
+        <input type="hidden" name="token" value="{{ guest_csrf }}">
+        <button type="submit">Начать гостевую сессию</button>
+      </form>
+      {% else %}<p class="help">Гостевой режим сейчас недоступен.</p>{% endif %}
+    </section>
+<section class="panel welcome-login" aria-labelledby="login-title">
+  <p class="guest-eyebrow">ЕСТЬ УЧЁТНАЯ ЗАПИСЬ</p>
+  <h2 id="login-title">Войти в Quotverba</h2>
   {% if no_password %}
   <div class="flash error">Пароль администратора не задан. Укажите <code>ADMIN_PASSWORD</code> в файле <code>.env</code> и перезапустите приложение.</div>
   {% endif %}
   <form method="post" action="/login">
     <input type="hidden" name="next" value="{{ next }}">
-    <label for="u">{{ 'Ваше имя (или логин администратора)' if testers else 'Логин' }}</label>
-    <input id="u" type="text" name="username" autocomplete="username" required autofocus{% if testers %} placeholder="например: Анна Петрова"{% endif %}>
+    <label for="u">Логин</label>
+    <input id="u" type="text" name="username" autocomplete="username" required>
     <label for="p">Пароль</label>
-    <input id="p" type="password" name="password" autocomplete="current-password" required>
+    <div class="password-field">
+      <input id="p" type="password" name="password" autocomplete="current-password" required
+             autocapitalize="off" spellcheck="false" autocorrect="off">
+      <button type="button" id="toggle-password" aria-controls="p" aria-label="Показать пароль" title="Показать пароль" hidden>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/>
+          <circle cx="12" cy="12" r="3"/>
+          <path class="slash" d="M3 3L21 21"/>
+        </svg>
+      </button>
+    </div>
     <p><button type="submit">Войти</button></p>
-    {% if testers %}<p class="help">Тестовый режим: войдите под своим именем с общим паролем тестировщиков. Имя будет видно у загруженных
-      вами текстов, словарей и отзывов. Не удаляйте чужие тексты без договорённости — при удалении программа предупредит, кто их загрузил.</p>{% endif %}
   </form>
+  <a href="/register">Подать заявку на регистрацию</a>
+  <p class="small"><a href="/privacy">Политика обработки персональных данных</a></p>
+</section>
+  </div>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+  (() => {
+    const field = document.getElementById('p');
+    const toggle = document.getElementById('toggle-password');
+    function reveal(visible) {
+      field.type = visible ? 'text' : 'password';
+      toggle.title = visible ? 'Скрыть пароль' : 'Показать пароль';
+      toggle.setAttribute('aria-label', toggle.title);
+    }
+    toggle.hidden = false;
+    toggle.addEventListener('click', () => reveal(field.type === 'password'));
+    field.form.addEventListener('submit', () => reveal(false));
+    window.addEventListener('pagehide', () => reveal(false));
+  })();
+</script>
 {% endblock %}

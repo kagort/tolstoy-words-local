@@ -13,7 +13,7 @@
   (первые слова предложений, обычные слова с заглавной буквы, латиница).
   <button class="small" type="button" onclick="entFlag('noise')">Показать</button></p>
 {% endif %}
-<form id="bulk-form" method="post" action="/entities/merge" class="ent-actions">
+{% if not guest_mode %}<form id="bulk-form" method="post" action="/entities/merge" class="ent-actions">
   <input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="names_all" value="">
   <div class="ent-count small"><strong>Найдено: {{ ents.total }}</strong>{% if ents.total > ents['items']|length %} <span class="muted">(показаны первые {{ ents['items']|length }})</span>{% endif %}
     · <span id="ent-checked">отмечено: 0</span>
@@ -41,26 +41,28 @@
     {% endif %}
   </div>
 </form>
-<script type="application/json" id="ent-all">{{ ents.all_names|tojson }}</script>
+<script type="application/json" id="ent-all">{{ ents.all_names|tojson }}</script>{% endif %}
+{% if guest_mode %}<p class="small"><strong>Найдено: {{ ents.total }}</strong>{% if ents.total > ents['items']|length %} · показано {{ ents['items']|length }}{% endif %}</p>{% endif %}
 <div class="table-scroll">
 <table class="ent-table">
-  <tr><th><input type="checkbox" title="отметить все на странице" onchange="document.querySelectorAll('.merge-check').forEach(c => { c.checked = this.checked; }); entCount()"></th>
+  <tr><th>{% if not guest_mode %}<input type="checkbox" title="отметить все на странице" onchange="document.querySelectorAll('.merge-check').forEach(c => { c.checked = this.checked; }); entCount()">{% endif %}</th>
     <th>Имя (начальная форма)</th><th>Класс</th><th class="num">Упоминаний</th><th class="num">Текстов</th>
     {% if 'noise' in ent_flags %}<th class="num">Шум</th><th>Почему</th>{% else %}<th>Варианты персонажа</th>{% endif %}<th></th><th></th></tr>
   {% for e in ents['items'] %}
-  <tr data-name="{{ e.name }}"><td><input type="checkbox" name="names" value="{{ e.name }}" form="bulk-form" class="merge-check" onchange="entCount()" {{ 'checked' if 'noise' in ent_flags and e.noise >= NOISE_SURE }}></td>
+  <tr data-name="{{ e.name }}"><td>{% if not guest_mode %}<input type="checkbox" name="names" value="{{ e.name }}" form="bulk-form" class="merge-check" onchange="entCount()" {{ 'checked' if 'noise' in ent_flags and e.noise >= NOISE_SURE }}>{% endif %}</td>
     <td><strong>{{ e.name }}</strong>{% if e.edited %} <span class="badge" title="есть ручная правка">✎</span>{% endif %}</td><td class="small">{{ e.label }}</td>
     <td class="num">{{ e.count }}</td><td class="num">{{ e.texts }}</td>
     {% if 'noise' in ent_flags %}
     <td class="num">{{ '%.2f'|format(e.noise) }}</td><td class="small muted">{{ e.reasons|join('; ') }}</td>
     {% else %}
-    <td class="small muted">{% for v in e.variants %}<span class="nowrap">{{ v }}<form class="inline" method="post" action="/entities/split">
+    <td class="small muted">{% for v in e.variants %}<span class="nowrap">{{ v }}{% if not guest_mode %}<form class="inline" method="post" action="/entities/split">
         <input type="hidden" name="variant" value="{{ v }}"><input type="hidden" name="back" value="{{ back }}">
         {% for t in sel.ids %}<input type="hidden" name="text_ids" value="{{ t }}">{% endfor %}
-        <button class="link small" type="submit" title="отделить вариант от персонажа">✕</button></form></span>{% if not loop.last %}, {% endif %}{% endfor %}</td>
+        <button class="link small" type="submit" title="отделить вариант от персонажа">✕</button></form>{% endif %}</span>{% if not loop.last %}, {% endif %}{% endfor %}</td>
     {% endif %}
-    <td class="small nowrap"><a href="#" onclick="showMarked('/api/entities/mentions?{{ selq }}&name={{ e.name|urlencode }}', 'Упоминания: {{ e.name|replace("'", "") }}'); return false;">упоминания</a></td>
-    <td class="nowrap">{% if ent_hidden %}<button class="small secondary" type="button" onclick='entHide({{ ([e.name] + e.variants)|tojson }}, false)'>вернуть</button>
+    <td class="small nowrap"><a href="#" data-name="{{ e.name }}" data-query="{{ selq }}"
+      onclick="showMarked('{{ '/guest' if guest_mode else '' }}/api/entities/mentions?' + this.dataset.query + '&amp;name=' + encodeURIComponent(this.dataset.name), 'Упоминания: ' + this.dataset.name); return false;">упоминания</a></td>
+    {% if not guest_mode %}<td class="nowrap">{% if ent_hidden %}<button class="small secondary" type="button" onclick='entHide({{ ([e.name] + e.variants)|tojson }}, false)'>вернуть</button>
       {% else %}<button class="icon-btn" type="button" title="это не имя — скрыть" onclick='entHide([{{ e.name|tojson }}], true)'>{{ icon('trash') }}</button>
       <details class="inline-details"><summary class="small">править</summary>
       <form method="post" action="/entities/override" class="small" style="margin-top:4px">
@@ -69,7 +71,7 @@
         <label>Слить с именем (вариант того же героя)</label><input type="text" name="canonical" placeholder="например: Пьер Безухов">
         <label class="check"><input type="checkbox" name="hidden" value="1"> это не имя — скрыть</label>
         <button class="small" type="submit">Сохранить</button>
-      </form></details>{% endif %}</td></tr>
+      </form></details>{% endif %}</td>{% endif %}</tr>
   {% else %}<tr><td colspan="9" class="muted">{{ 'Скрытых имён нет.' if ent_hidden else 'Имён не найдено.' }}</td></tr>{% endfor %}
 </table>
 </div>

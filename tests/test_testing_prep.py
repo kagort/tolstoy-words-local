@@ -15,10 +15,12 @@ def app_client():
     from sqlalchemy import text
 
     from app.db import engine
+    from app.services.accounts import create
 
     with engine.begin() as conn:
         conn.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public;"))
     command.upgrade(Config("alembic.ini"), "head")
+    return {name: create(name, "registered-test-pass") for name in ("Анна", "Борис")}
 
 
 @pytest.fixture(autouse=True)
@@ -28,7 +30,7 @@ def tester_password(monkeypatch):
     monkeypatch.setattr(settings, "tester_password", "testers-pass")
 
 
-def _login(name, password="testers-pass"):
+def _login(name, password="registered-test-pass"):
     from fastapi.testclient import TestClient
 
     from app.main import app
@@ -38,8 +40,8 @@ def _login(name, password="testers-pass"):
     return c
 
 
-def test_tester_login(app_client):
-    assert "Тестовый режим" in _login("x", "wrong").get("/login").text
+def test_registered_login(app_client):
+    assert _login("x", "testers-pass").get("/texts", follow_redirects=False).status_code == 303
     assert _login("Анна", "wrong").get("/texts", follow_redirects=False).status_code == 303  # неверный пароль
     assert _login("admin", "testers-pass").get("/texts", follow_redirects=False).status_code == 303  # не администратор
     assert _login("admin", "test-password").get("/texts").status_code == 200
@@ -50,7 +52,12 @@ def test_feedback_flow(app_client):
     from app.db import SessionLocal
     from app.models import Feedback
 
-    c = _login("Анна")
+    registered = _login("Анна")
+    assert "data-feedback" not in registered.get("/texts").text
+    for path in ("/feedback", "/export/feedback.xlsx"):
+        assert registered.get(path).status_code == 403
+    assert registered.post("/feedback", data={"text": "x"}).status_code == 403
+    c = _login("admin", "test-password")
     page = c.get("/texts")
     assert 'id="fb-dialog"' in page.text and "data-feedback" in page.text
     r = c.post("/feedback", data={"text": "Не нашлось слово «запах»", "kind": "error", "page": "/analysis?tab=conc"},
@@ -61,7 +68,7 @@ def test_feedback_flow(app_client):
     assert c.post("/feedback", data={"text": "  ", "page": "/"}, follow_redirects=False).status_code == 303
     with SessionLocal() as s:
         fbs = s.query(Feedback).order_by(Feedback.id).all()
-        assert len(fbs) == 2 and fbs[0].author == "Анна" and fbs[0].kind == "error" and fbs[0].status == "new"
+        assert len(fbs) == 2 and fbs[0].author == "admin" and fbs[0].kind == "error" and fbs[0].status == "new"
         fid = fbs[0].id
     lst = c.get("/feedback")
     assert "Не нашлось слово" in lst.text and "новых: 2" in c.get("/texts").text
@@ -74,28 +81,34 @@ def test_feedback_flow(app_client):
     assert x.status_code == 200 and x.content[:2] == b"PK"
 
 
-def test_created_by_and_delete_warning(app_client):
+def test_registered_materials_are_isolated_and_expire(app_client):
+    from datetime import datetime, timedelta, timezone
+
     from app.db import SessionLocal
     from app.models import Corpus, Dictionary, TextDoc
+    from app.services.accounts import database, purge
 
     anna = _login("Анна")
     anna.post("/texts/upload", files=[("files", ("a.txt", io.BytesIO("Мама мыла раму.".encode("utf-8")), "text/plain"))],
               data={"f_names": ["a.txt"], "f_titles": ["Рама"]})
     anna.post("/corpora", data={"name": "Корпус Анны", "description": ""})
     anna.post("/dictionaries", data={"name": "Словарь Анны", "words": "рама"})
-    with SessionLocal() as s:
+    with database(app_client["Анна"]), SessionLocal() as s:
         t = s.query(TextDoc).filter_by(title="Рама").one()
         c = s.query(Corpus).filter_by(name="Корпус Анны").one()
         d = s.query(Dictionary).filter_by(name="Словарь Анны").one()
         assert t.created_by == c.created_by == d.created_by == "Анна"
-    # Анна у себя — без предупреждения; Борис видит, что данные чужие
-    assert "загрузил(а) другой человек" not in anna.get(f"/texts/{t.id}").text
+        text_id = t.id
+        t.created_at = datetime.now(timezone.utc) - timedelta(days=3, seconds=1)
+        s.commit()
+        purge(s)
+        assert s.get(TextDoc, text_id) is None
+        assert s.get(Dictionary, d.id) is not None
     boris = _login("Борис")
-    page = boris.get(f"/texts/{t.id}").text
-    assert "Этот текст загрузил(а) другой человек: Анна" in page and "Загрузил(а): Анна" in page
-    assert "data-other" in boris.get("/texts").text
-    assert "Этот корпус создал(а) другой человек: Анна" in boris.get(f"/corpora/{c.id}").text
-    assert "Этот словарь создал(а) другой человек: Анна" in boris.get(f"/dictionaries/{d.id}").text
+    assert boris.get(f"/texts/{text_id}").status_code == 404
+    assert "Корпус Анны" not in boris.get("/corpora").text
+    assert "Словарь Анны" not in boris.get("/dictionaries").text
+    assert "Словарь Анны" in _login("Анна").get("/dictionaries").text
 
 
 def test_backup_status(tmp_path, monkeypatch):
@@ -127,7 +140,7 @@ def test_feedback_priority_and_delete(app_client):
     from app.db import SessionLocal
     from app.models import Feedback
 
-    c = _login("Анна")
+    c = _login("admin", "test-password")
     with SessionLocal() as s:
         s.query(Feedback).delete()
         s.commit()

@@ -43,13 +43,17 @@ def conc_filters(qp, entry_id: int | None, words: list[int] | None) -> dict:
             "names_only": bool(qp.get("names")), "include_invalid": bool(qp.get("invalid"))}
 
 
-def _asset_version() -> str:
+def _asset_version(filename: str | None = None) -> str:
     """Метка версии для /static/app.js и app.css: меняется при любом изменении файлов,
     поэтому браузер после обновления программы не берёт старые скрипты из кэша."""
     import hashlib
 
     h = hashlib.md5(__version__.encode())
-    for name in ("app.js", "app.css", "v2.css", "fonts.css", "charts_v2.js", "dash_v2.js"):
+    files = (filename,) if filename else (
+        "app.js", "app.css", "access.css", "v2.css", "fonts.css", "charts_v2.js", "dash_v2.js",
+        "guest-preview.css", "guest-preview.mjs", "guest-rules.mjs", "guest-session.mjs",
+    )
+    for name in files:
         f = TEMPLATES_DIR.parent / "static" / name
         if f.exists():
             h.update(f.read_bytes())
@@ -93,6 +97,7 @@ def ui_mode(request: Request | None) -> str:
 
 templates.env.globals.update(
     asset_version=_asset_version(),
+    file_version=_asset_version,
     ui_mode=ui_mode,
     icon=icon,
     site_title=settings.site_title,
@@ -154,8 +159,11 @@ def owner_note(obj, user: str | None, what: str = "Этот текст загр�
 
 def render(request: Request, name: str, **ctx):
     ctx.setdefault("user", request.session.get("user"))
-    if ctx["user"]:
+    ctx.setdefault("workspace_guest", getattr(request.state, "workspace_guest", False) and not ctx.get("guest_mode"))
+    ctx.setdefault("admin", is_admin(request))
+    if ctx["admin"]:
         ctx.setdefault("feedback_new", _feedback_new())
+    ctx.setdefault("guest_limit", request.session.pop("guest_limit", ""))
     ctx["flashes"] = pop_flash(request)
     ctx["request"] = request
     return templates.TemplateResponse(request, name, ctx)
@@ -163,3 +171,8 @@ def render(request: Request, name: str, **ctx):
 
 def current_user(request: Request) -> str | None:
     return request.session.get("user")
+
+
+def is_admin(request: Request) -> bool:
+    user = current_user(request)
+    return bool(user and user == settings.admin_username)

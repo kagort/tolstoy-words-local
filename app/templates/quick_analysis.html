@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Быстрый анализ{% endblock %}
+{% block content %}
+<p><a href="{{ '/analysis' if user or workspace_guest else '/login' }}">← {{ 'Анализ' if user or workspace_guest else 'Стартовая страница' }}</a></p>
+<h1>Быстрый анализ</h1>
+{% if error %}<p class="flash error" role="alert">{{ error }}</p>{% endif %}
+{% if not is_guest or guest_available %}
+<form class="panel" method="post">
+  <input type="hidden" name="token" value="{{ quick_csrf }}">
+  <label for="quick-title">Название текста (необязательно)</label>
+  <input id="quick-title" name="title" maxlength="160" value="{{ pasted_title }}">
+  {% set limit_label = "{:,}".format(text_limit).replace(",", " ") %}
+  <label for="quick-text">Текст · до {{ limit_label }} слов</label>
+  <textarea id="quick-text" name="body" rows="12" data-word-limit="{{ limit_label }}" required>{{ body }}</textarea>
+  <output class="small muted" for="quick-text" id="quick-text-count"></output>
+  <label for="quick-dictionary">Словарь · до 20 уникальных слов (необязательно)</label>
+  <textarea id="quick-dictionary" name="dictionary" rows="3" placeholder="Вставьте слова через пробел, запятую или с новой строки">{{ dictionary }}</textarea>
+  <output class="small muted" for="quick-dictionary" id="quick-dictionary-count"></output>
+  {% if is_guest %}
+  <p class="help">В одной сессии можно хранить до 5 текстов суммарно до 25 000 слов и 5 словарей. Данные удаляются по завершении сессии или после 30 минут бездействия.</p>
+  <label class="check"><input type="checkbox" name="consent" value="true" required> Согласен на временную обработку текста и словаря</label>
+  {% else %}
+  <p class="help">Текст и созданный словарь появятся в разделах «Тексты» и «Словари».</p>
+  {% endif %}
+  <p><button type="submit">Запустить анализ</button></p>
+</form>
+{% else %}<p class="panel">Гостевой режим сейчас недоступен. <a href="/login">Войти</a></p>{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if not is_guest or guest_available %}
+<script type="module">
+  import {countWords, dictionaryWords} from '/static/guest-rules.mjs?v={{ asset_version }}';
+  const text = document.getElementById('quick-text');
+  const dictionary = document.getElementById('quick-dictionary');
+  function updateCounts() {
+    document.getElementById('quick-text-count').value = `${countWords(text.value)} / ${text.dataset.wordLimit} слов`;
+    document.getElementById('quick-dictionary-count').value = `${dictionaryWords(dictionary.value).length} / 20 слов`;
+  }
+  text.addEventListener('input', updateCounts);
+  dictionary.addEventListener('input', updateCounts);
+  updateCounts();
+</script>
+{% endif %}
+{% endblock %}

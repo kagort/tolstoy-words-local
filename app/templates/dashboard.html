@@ -2,6 +2,13 @@
 {% block title %}Главная{% endblock %}
 {% block content %}
 <h1>Обзор</h1>
+{% if workspace_guest %}<p class="help">Гостевая сессия. Данные удаляются при выходе или после 30 минут бездействия.</p>
+{% elif request.session.get("account_id") %}<p class="help">Данные личного пространства хранятся 3 дня.</p>{% endif %}
+<div class="row" style="margin-bottom:16px">
+  <div class="shrink"><a class="btn" href="/analysis/quick">Вставить текст</a></div>
+  <div class="shrink"><a class="btn secondary" href="/texts">Загрузить файл</a></div>
+  <div class="shrink"><a class="btn secondary" href="/dashboard">Дашборд</a></div>
+</div>
 <div class="grid cols-4">
   <div class="stat"><div class="v">{{ stats.ready }} / {{ stats.texts }}</div><div class="l">текстов готово / всего</div></div>
   <div class="stat"><div class="v">{{ "{:,}".format(stats.words).replace(",", " ") }}</div><div class="l">словоупотреблений</div></div>
@@ -25,7 +32,7 @@
 
 <div class="grid cols-2" style="margin-top:16px">
   <div class="panel">
-    <h2 style="margin-top:0">Быстрый анализ</h2>
+    <h2 style="margin-top:0">Анализ по словарю</h2>
     {% if dictionaries %}
     <form method="get" action="/analysis">
       <div class="row">

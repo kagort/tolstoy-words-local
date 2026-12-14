@@ -15,7 +15,7 @@
   <div class="muted">«{% for e in entries if e.id == entry_id %}{{ e.surface }}{% endfor %}»: {{ col.fx }} вхождений в выборке ({{ "{:,}".format(col.n).replace(",", " ") }} слов);
     {{ 'окно ±' ~ col.window ~ ' слов (знаки препинания не считаются, в пределах предложения)' if col.mode == 'window' else 'синтаксические связи (общие члены однородных рядов учтены, отрицание — нет)' }};
     коллокатов: {{ col.total_candidates }}{% if sel.stop %} без стоп-слов{% endif %}.</div>
-  <div class="shrink">Скачать: <a href="/export/collocations.xlsx{{ qs(request, entry_id=entry_id) }}">XLSX</a> · <a href="/export/collocations.csv{{ qs(request, entry_id=entry_id) }}">CSV</a></div>
+{% if not workspace_guest %}  <div class="shrink">Скачать: <a href="/export/collocations.xlsx{{ qs(request, entry_id=entry_id) }}">XLSX</a> · <a href="/export/collocations.csv{{ qs(request, entry_id=entry_id) }}">CSV</a></div>{% endif %}
 </div>
 <div class="grid cols-2">
   <div class="panel"><h3 style="margin-top:0">Орбитальный граф: {{ MEASURES[p.sort] }}</h3>
@@ -52,7 +52,7 @@
   <div><label>Части речи</label><select name="pos" form="sel-form">{% for k, v in POS_GROUPS.items() %}<option value="{{ k }}" {{ 'selected' if kw_pos == k }}>{{ v[0] }}</option>{% endfor %}</select></div>
   <div class="shrink"><label>Мин. частота</label><select name="min_count" form="sel-form">{% for m in [2, 3, 5, 10, 20] %}<option {{ 'selected' if kw_min == m }}>{{ m }}</option>{% endfor %}</select></div>
   <div class="shrink"><button type="submit" form="sel-form">Показать</button></div>
-  <div class="shrink">Скачать: <a href="/export/keywords.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/keywords.csv{{ qs(request) }}">CSV</a></div>
+{% if not workspace_guest %}  <div class="shrink">Скачать: <a href="/export/keywords.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/keywords.csv{{ qs(request) }}">CSV</a></div>{% endif %}
 </div>
 <p class="muted">Выборка: {{ "{:,}".format(kw.words_a).replace(",", " ") }} слов; опорный корпус — {{ kw_ref_label }}: {{ "{:,}".format(kw.words_b).replace(",", " ") }} слов.
   {% if kw.words_b %}Значимо чаще в выборке: {{ kw.n_positive }} лемм, реже: {{ kw.n_negative }}.{% else %}Опорный корпус пуст — показаны просто самые частые леммы выборки.{% endif %}
@@ -115,7 +115,7 @@
   <div><label>Текст (из выборки)</label><select name="text_id" form="sel-form">{% for t in map_texts %}<option value="{{ t.id }}" {{ 'selected' if t.id == map_text_id }}>{% if t.author %}{{ t.author }}, {% endif %}«{{ t.title }}» ({{ t.n_words }} сл.)</option>{% endfor %}</select></div>
   <div class="shrink"><label>Число отрезков</label><select name="segments" form="sel-form">{% for n in SEGMENT_CHOICES %}<option {{ 'selected' if tm and tm.segments == n }}>{{ n }}</option>{% endfor %}</select></div>
   <div class="shrink"><button type="submit" form="sel-form">Показать</button></div>
-  {% if tm %}<div class="shrink">Скачать: <a href="/export/textmap.xlsx{{ qs(request, text_id=map_text_id) }}">XLSX</a></div>{% endif %}
+{% if not workspace_guest %}  {% if tm %}<div class="shrink">Скачать: <a href="/export/textmap.xlsx{{ qs(request, text_id=map_text_id) }}">XLSX</a></div>{% endif %}{% endif %}
 </div>
 {% if tm and tm.summary[0].total %}
 <p class="muted">Текст разбит на {{ tm.segments }} равных по числу слов отрезков (по ~{{ (tm.n_words / tm.segments)|round|int }} слов). {% if ui_mode(request) == 'v2' %}Полоса — плотность вхождений по отрезкам (ipm, у каждой полосы свой масштаб: видно, где слово сгущается).{% else %}Цвет — плотность вхождений (ipm, на миллион слов отрезка).{% endif %}

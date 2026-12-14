@@ -47,7 +47,10 @@ function drawChart(id, data, layout) {
   const el = document.getElementById(id);
   if (!el || typeof Plotly === 'undefined') return;
   data = tokenScales(data);
+  const overview = location.pathname === '/analysis' && (new URLSearchParams(location.search).get('tab') || 'overview') === 'overview';
+  const restrictExport = document.body.hasAttribute('data-workspace-guest') && location.pathname !== '/dashboard' && !overview;
   Plotly.newPlot(el, data, plotLayout(layout), { responsive: true, displaylogo: false, locale: 'ru',
+    modeBarButtonsToRemove: restrictExport ? ['toImage'] : [],
     toImageButtonOptions: { format: 'png', filename: id, scale: 2 },
     topojsonURL: '/static/topojson/' });  // контуры карты мира лежат локально: интернет не нужен
 }
@@ -386,8 +389,10 @@ async function showMarked(url, title) {
   const list = data.sentences || [];
   for (const s of list) {
     const p = document.createElement('div'); p.className = 'example';
-    const a = document.createElement('a'); a.href = `/sentences/${s.id}`; a.className = 'muted small'; a.title = 'разбор предложения';
-    a.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v5M5 14v-2a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2M12 10v4M4 14h2v4H4zM11 14h2v4h-2zM18 14h2v4h-2zM10 3h4v3h-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>' + s.id + ' '; p.appendChild(a);
+    if (!url.startsWith('/guest/')) {
+      const a = document.createElement('a'); a.href = `/sentences/${s.id}`; a.className = 'muted small'; a.title = 'разбор предложения';
+      a.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v5M5 14v-2a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2M12 10v4M4 14h2v4H4zM11 14h2v4h-2zM18 14h2v4h-2zM10 3h4v3h-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>' + s.id + ' '; p.appendChild(a);
+    }
     let pos = 0;
     for (const [st, en] of s.marks || []) {
       if (st < pos) continue;
@@ -460,11 +465,12 @@ function entParams() {
 let entTimer = null, entSeq = 0;
 async function entRefresh() {
   const qs = entParams(), seq = ++entSeq;
-  const res = await fetch('/analysis/entities-index?' + qs);
+  const analysisPath = document.getElementById('sel-form').getAttribute('action');
+  const res = await fetch(analysisPath + '/entities-index?' + qs);
   if (!res.ok || seq !== entSeq) return;  // ответ на устаревший ввод — не показываем
   const box = document.getElementById('ent-index');
   if (box) box.innerHTML = await res.text();
-  history.replaceState(null, '', '/analysis?' + qs);
+  history.replaceState(null, '', analysisPath + '?' + qs);
   entCount();
 }
 function initEntityIndex() {

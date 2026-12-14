@@ -2,6 +2,7 @@
 {% block title %}Анализ{% endblock %}
 {% block head %}<script src="/static-vendor/plotly.min.js"></script>{% endblock %}
 {% block content %}
+<p><a class="btn secondary" href="/analysis/quick">Быстрый анализ</a></p>
 {% set v2 = ui_mode(request) == 'v2' %}
 {% if v2 and dictionaries %}{% set cur_dict = (dictionaries|selectattr('id', 'equalto', dict_id)|first) %}
 <header class="an-head">
@@ -12,8 +13,15 @@
     {% if request.cookies.get('qv_sel') %}· <a href="/analysis?reset=1&tab={{ tab }}" title="словарь, корпус, стоп-слова и флажки запоминаются в этом браузере и подставляются при следующем открытии «Анализа»">сбросить запомненный выбор</a>{% endif %}</div>
 </header>
 {% else %}<h1>Анализ</h1>{% if request.cookies.get('qv_sel') and dictionaries %}<p class="small muted" style="margin-top:-10px">Выбор запоминается в этом браузере · <a href="/analysis?reset=1&tab={{ tab }}">сбросить</a></p>{% endif %}{% endif %}
-{% if not dictionaries %}
-<div class="panel">Для анализа нужен словарь. <a href="/dictionaries">Создайте словарь</a> и загрузите <a href="/texts">тексты</a>.</div>
+{% if not dictionaries and tab not in ('entities', 'geo', 'keywords', 'topics', 'stylo', 'textcmp', 'punct') %}
+<div class="panel">
+  <p>Для анализа словаря <a href="/dictionaries">создайте словарь</a>. Инструменты анализа текста доступны после <a href="/texts">загрузки текста</a>.</p>
+  <div class="tabs-inline"><a href="/analysis?tab=entities">Имена</a> · <a href="/analysis?tab=geo">География</a> · <a href="/analysis?tab=keywords">Ключевые слова</a> · <a href="/analysis?tab=punct">Пунктуация</a> · <a href="/dashboard">Дашборд</a></div>
+  <form method="post" action="/analysis/find" class="row" style="margin-top:12px">
+    <div><input type="search" name="word" placeholder="Найти любое слово" required maxlength="80"></div>
+    <div class="shrink"><button type="submit">Найти</button></div>
+  </form>
+</div>
 {% else %}
 {% macro corpus_select(label='Корпус') %}
 <label>{{ label }}</label>
@@ -34,7 +42,7 @@
 <form method="get" action="/analysis" id="sel-form" class="panel sel-panel">
   <input type="hidden" name="tab" value="{{ tab }}">
   <div class="row">
-    <div><label>Словарь</label><select name="dictionary_id" onchange="selDictChanged(this)">{% for d in dictionaries %}<option value="{{ d.id }}" {{ 'selected' if d.id == dict_id }}>{{ d.name }}</option>{% endfor %}</select></div>
+    {% if dictionaries %}<div><label>Словарь</label><select name="dictionary_id" onchange="selDictChanged(this)">{% for d in dictionaries %}<option value="{{ d.id }}" {{ 'selected' if d.id == dict_id }}>{{ d.name }}</option>{% endfor %}</select></div>{% endif %}
     {% if tab != 'compare' %}<div>{{ corpus_select() }}</div>{% endif %}
     <div><label title="скрывают служебные слова в связях профиля и отчёта; данные не удаляются">Стоп-слова{{ term('stopwords') }} <a href="/stopwords" class="small">(списки)</a></label>
       <select name="stop">{% for o in stop_options %}<option value="{{ o.value }}" {{ 'selected' if o.value == sel.stop }}>{{ o.label }}</option>{% endfor %}</select></div>
@@ -254,7 +262,7 @@
       <a href="/analysis{{ qs(request, all_words='1') }}">показать весь словарь</a>
     {% elif request.query_params.get('all_words') and sel.words %}Показан весь словарь · <a href="/analysis{{ qs(request, all_words=None) }}">только выбранные слова ({{ sel.words|length }})</a>{% endif %}
     <span class="help" style="display:block">ipm — вхождений на миллион слов всей выборки текстов (так частоты сравнимы между корпусами разного размера); «доля» — какую часть вхождений слов этой таблицы составляет слово.</span></div>
-  <div class="shrink">Скачать таблицу: <a href="/export/frequency.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/frequency.csv{{ qs(request) }}">CSV</a> · <a href="/export/frequency.json{{ qs(request) }}">JSON</a></div>
+{% if not workspace_guest %}  <div class="shrink">Скачать таблицу: <a href="/export/frequency.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/frequency.csv{{ qs(request) }}">CSV</a> · <a href="/export/frequency.json{{ qs(request) }}">JSON</a></div>{% endif %}
 </div>
 <div class="panel"><div id="chart-freq" class="chart"></div></div>
 {% if cats and cats.has_categories %}
@@ -280,9 +288,9 @@
   <div class="muted small">Отметьте слова флажками (они же отмечаются в блоке «Слова словаря»), затем:</div>
   <div class="shrink">
     <button type="submit" form="sel-form" onclick="document.getElementById('sel-form').tab.value='report'">{{ icon('report') }}Отчёт по отмеченным</button>
-    <button type="submit" form="sel-form" class="secondary" formaction="/export/concordance.xlsx" title="все предложения с отмеченными словами">{{ icon('download') }}Предложения отмеченных (XLSX)</button>
-    <button type="submit" form="sel-form" class="secondary" formaction="/export/concordance.csv">CSV</button>
-    <button type="submit" form="sel-form" class="secondary" formaction="/export/hits.conllu">CoNLL-U</button>
+{% if not workspace_guest %}    <button type="submit" form="sel-form" class="secondary" formaction="/export/concordance.xlsx" title="все предложения с отмеченными словами">{{ icon('download') }}Предложения отмеченных (XLSX)</button>{% endif %}
+{% if not workspace_guest %}    <button type="submit" form="sel-form" class="secondary" formaction="/export/concordance.csv">CSV</button>{% endif %}
+{% if not workspace_guest %}    <button type="submit" form="sel-form" class="secondary" formaction="/export/hits.conllu">CoNLL-U</button>{% endif %}
   </div>
 </div>
 <div class="panel table-scroll">
@@ -299,7 +307,7 @@
       <td class="num">{{ r.dp if r.dp is not none else '' }}</td>
       <td class="small nowrap">{% if r.count %}<a href="/analysis?tab=profile&{{ sq }}&entry_id={{ r.entry_id }}">портрет</a> ·
         <a href="/analysis?tab=conc&{{ sq }}&entry_id={{ r.entry_id }}">примеры</a>{% endif %}</td>
-      <td class="small nowrap">{% if r.count %}<a href="/export/concordance.xlsx?{{ sq }}&entry_id={{ r.entry_id }}" title="все {{ r.count }} предложений в XLSX">XLSX</a> ·
+      <td class="small nowrap">{% if r.count and not workspace_guest %}<a href="/export/concordance.xlsx?{{ sq }}&entry_id={{ r.entry_id }}" title="все {{ r.count }} предложений в XLSX">XLSX</a> ·
         <a href="/export/concordance.csv?{{ sq }}&entry_id={{ r.entry_id }}">CSV</a> ·
         <a href="/export/hits.conllu?{{ sq }}&entry_id={{ r.entry_id }}" title="предложения с полным разбором">CoNLL-U</a>{% endif %}</td></tr>
     {% endfor %}
@@ -341,7 +349,7 @@
 <div class="row" style="margin-bottom:6px">
   <div class="muted">Найдено: {{ conc.total }}{% if conc.phrase_sentences is not none %} (предложений со словосочетанием: {{ conc.phrase_sentences }}){% endif %}. Наведите курсор на строку — появится окно с соседними предложениями; ID или выделенное слово открывают разбор предложения {{ icon('tree') }}.</div>
   <form class="shrink" method="get" action="/go/sentence" style="display:flex;gap:6px;align-items:center"><input type="text" name="id" placeholder="ID предложения" style="width:150px"><button class="small secondary" type="submit">Открыть разбор</button></form>
-  <div class="shrink">Скачать: <a href="/export/concordance.xlsx{{ qs(request, page=None, ctxkw=None) }}">XLSX</a> · <a href="/export/concordance.csv{{ qs(request, page=None, ctxkw=None) }}">CSV</a> · <a href="/export/hits.conllu{{ qs(request, page=None, ctxkw=None) }}">CoNLL-U</a></div>
+{% if not workspace_guest %}  <div class="shrink">Скачать: <a href="/export/concordance.xlsx{{ qs(request, page=None, ctxkw=None) }}">XLSX</a> · <a href="/export/concordance.csv{{ qs(request, page=None, ctxkw=None) }}">CSV</a> · <a href="/export/hits.conllu{{ qs(request, page=None, ctxkw=None) }}">CoNLL-U</a></div>{% endif %}
   {% if conc.total and not ckw %}<div class="shrink"><a class="btn small secondary" href="/analysis{{ qs(request, page=None, ctxkw='sent') }}" title="какие слова чаще встречаются в найденных предложениях, чем в остальной выборке">Ключевые слова этих контекстов</a></div>{% endif %}
   {% if conc.total and (entry_id or request.query_params.get('phrase')) %}<div class="shrink"><a class="btn small secondary" href="/analysis{{ qs(request, page=None, ctxkw=None, tab='portrait') }}" title="сводка, распределение, контексты, окружение, синтаксис и сравнение для найденного">Профиль сочетания</a></div>{% endif %}
 </div>
@@ -372,50 +380,7 @@
 {% endif %}
 
 {# ============================================================== ПРОФИЛЬ #}
-{% if tab == 'profile' %}
-<div class="panel row">
-  <div><label>Слово</label><select name="entry_id" form="sel-form">{% for e in entries %}{% set n = word_counts.get(e.id, 0) %}<option value="{{ e.id }}" {{ 'selected' if e.id == entry_id }}{{ ' class=muted' if not n }}>{{ e.surface }} ({{ n }})</option>{% endfor %}</select></div>
-  <div class="shrink"><label class="check"><input type="checkbox" name="uncertain" form="sel-form" value="1" {{ 'checked' if request.query_params.get('uncertain') }}> учитывать спорные связи через однородные ряды</label></div>
-  <div class="shrink"><label class="check"><input type="checkbox" name="negated" form="sel-form" value="1" {{ 'checked' if request.query_params.get('negated') }}> учитывать члены под отрицанием («не запах, а…»)</label></div>
-  <div class="shrink"><button type="submit" form="sel-form">Показать</button></div>
-</div>
-{% if profile and profile.total %}
-<div class="row" style="margin-bottom:10px">
-  <div><strong style="font-size:18px">«{{ profile.entry.surface }}»</strong> <span class="muted">— {{ profile.total }} вхождений в выборке ({{ n_texts }} текстов)</span></div>
-  <div class="shrink">Скачать: <a href="/export/profile.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/profile.csv{{ qs(request) }}">CSV</a> · <a href="/export/profile.json{{ qs(request) }}">JSON</a></div>
-</div>
-<div class="grid cols-2">
-  <div class="panel"><h3 style="margin-top:0">Синтаксические роли слова</h3><div id="chart-roles" class="chart" style="min-height:{{ 90 if v2 else 280 }}px"></div>
-    {% if v2 %}{% set rtot = profile.roles|sum(attribute='count') or 1 %}<table class="small" style="margin-top:6px">{% for r in profile.roles %}<tr>
-      <td><span class="role-sw" style="background:var(--r-{{ r.role }}, var(--inactive))"></span>{{ r.label }}</td>
-      <td class="num">{{ r.count }}</td><td class="num muted">{{ (100 * r.count / rtot)|round(1) }} %</td></tr>{% endfor %}</table>{% endif %}</div>
-  <div class="panel"><h3 style="margin-top:0">Словоформы и грамматика</h3>
-    <table>{% for f, c in forms.forms[:12] %}<tr><td>{{ f }}</td><td class="num">{{ c }}</td></tr>{% endfor %}</table>
-    {% for k, vals in forms.feats.items() %}<div class="small" style="margin-top:6px"><span class="muted">{{ k }}:</span> {% for v, c in vals %}{{ v }} {{ c }}{{ ', ' if not loop.last }}{% endfor %}</div>{% endfor %}
-  </div>
-</div>
-<p class="help">logDice — сила связи (до 14): чем выше, тем характернее сочетание именно для этого слова. Связи через однородные ряды учтены как «общий член ряда» (§5.6 ТЗ). Щелчок по слову открывает примеры, значок ▸ — профиль сочетания: всё о нём на одной странице.</p>
-<div class="grid cols-2">
-  {% for rt, block in profile.relations.items() %}
-  <div class="panel">
-    <h3 style="margin-top:0">{{ block.label|capitalize }} <span class="muted small">— {{ block.total }} связей, {{ block.distinct }} разных слов</span></h3>
-    {% macro rel_rows(items, rt, sq, entry_id) %}{% for x in items %}
-      <tr><td><a href="/analysis?tab=conc&{{ sq }}&entry_id={{ entry_id }}&rel_type={{ rt }}&related={{ x.lemma|urlencode }}">{{ x.lemma }}</a>{% if rt != 'case' and x.count >= 2 %}
-        <a class="pt-link" href="/analysis?tab=portrait&{{ sq }}&entry_id={{ entry_id }}&rel_type={{ rt }}&related={{ x.lemma|urlencode }}" aria-label="профиль сочетания" data-tip="профиль сочетания">▸</a>{% endif %}</td>
-        <td class="num">{{ x.count }}</td><td class="num">{{ x.texts }}</td>{% if rt != 'case' %}<td class="num">{{ x.logdice }}</td>{% endif %}</tr>
-      {% endfor %}{% endmacro %}
-    <table>
-      <tr><th>Слово</th><th class="num">Частота</th><th class="num">Текстов</th>{% if rt != 'case' %}<th class="num">logDice{{ term('logdice') }}</th>{% endif %}</tr>
-      {{ rel_rows(block['items'][:PROFILE_TOP], rt, sq, entry_id) }}
-    </table>
-    {% if block['items']|length > PROFILE_TOP %}<details class="small"><summary>ещё {{ block['items']|length - PROFILE_TOP }} {{ 'слово' if (block['items']|length - PROFILE_TOP) % 10 == 1 and (block['items']|length - PROFILE_TOP) % 100 != 11 else 'слов' }} (реже)</summary>
-      <table>{{ rel_rows(block['items'][PROFILE_TOP:], rt, sq, entry_id) }}</table></details>{% endif %}
-    {% if block.stopped %}<p class="help">Скрыто стоп-словами: {{ block.stopped }} (список — в панели выбора).</p>{% endif %}
-  </div>
-  {% endfor %}
-</div>
-{% elif entry_id %}<div class="panel muted">У этого слова нет вхождений в выбранном корпусе.</div>{% endif %}
-{% endif %}
+{% include "_word_profile.html" %}
 
 {# ============================================================== СРАВНЕНИЕ #}
 {% if tab == 'compare' %}
@@ -430,7 +395,7 @@
 {% if cmp %}
 <div class="row" style="margin-bottom:6px">
   <div class="muted">A = «{{ corpus_name }}»{% if sel.filtered %} с фильтрами{% endif %} ({{ cmp.words_a }} слов), B = «{{ corpus_b_name }}» ({{ cmp.words_b }} слов). G² ≥ 3,84 — различие значимо (p &lt; 0,05). Log-ratio &gt; 0 — чаще в A.</div>
-  <div class="shrink">Скачать: <a href="/export/compare.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/compare.csv{{ qs(request) }}">CSV</a></div>
+{% if not workspace_guest %}  <div class="shrink">Скачать: <a href="/export/compare.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/compare.csv{{ qs(request) }}">CSV</a></div>{% endif %}
 </div>
 <div class="panel"><div id="chart-cmp" class="chart"></div></div>
 <div class="panel table-scroll">
@@ -462,7 +427,7 @@
 <div class="panel row">
   <div><label>Предложения со словом</label><select name="entry_id" form="sel-form"><option value="">{{ 'любым из выбранных слов (' ~ sel.words|length ~ ')' if sel.words else 'любым словом словаря' }}</option>{% for e in entries %}{% set n = word_counts.get(e.id, 0) %}<option value="{{ e.id }}" {{ 'selected' if e.id == entry_id }}{{ ' class=muted' if not n }}>{{ e.surface }} ({{ n }})</option>{% endfor %}</select></div>
   <div class="shrink"><button type="submit" form="sel-form">Показать</button></div>
-  <div class="shrink">Скачать: <a href="/export/structure.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/structure.csv{{ qs(request) }}">CSV</a></div>
+{% if not workspace_guest %}  <div class="shrink">Скачать: <a href="/export/structure.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/structure.csv{{ qs(request) }}">CSV</a></div>{% endif %}
 </div>
 {% set h, a = structure.hits, structure.all %}
 {% if structure.fast %}<p class="help">Предложения со словами словаря разобраны точно; среди всех предложений выборки {{ structure.fast }} разобраны предварительно (быстрым парсером),

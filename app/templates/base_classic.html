@@ -6,12 +6,13 @@
   <title>{% block title %}{{ site_title }}{% endblock %} · {{ site_title }}</title>
   <link rel="stylesheet" href="/static/app.css?v={{ asset_version }}">
   {% block head %}{% endblock %}
+  <link rel="stylesheet" href="/static/access.css?v={{ asset_version }}">
 </head>
-<body>
+<body{% if workspace_guest %} data-workspace-guest="{{ request.session.get('guest_csrf', '') }}"{% endif %}>
 <header class="top">
   <div class="wrap">
     <a class="brand" href="/">{{ icon('book') }}{{ site_title }}</a>
-    {% if user %}
+    {% if user or workspace_guest %}
     {% set p = request.url.path %}
     <nav>
       <a href="/texts" class="{{ 'active' if p.startswith('/texts') }}">Тексты</a>
@@ -24,9 +25,11 @@
       <a href="/help" class="{{ 'active' if p.startswith('/help') }}">Справка</a>
     </nav>
     <div class="spacer"></div>
-    <button type="button" class="small" data-feedback style="margin-right:6px">Отзыв</button>
-    <a class="small" href="/feedback" style="margin-right:10px">отзывы{% if feedback_new %} ({{ feedback_new }}){% endif %}</a>
-    <form class="inline" method="post" action="/logout"><button class="secondary small" type="submit">Выйти ({{ user }})</button></form>
+    {% if admin %}<button type="button" class="small" data-feedback style="margin-right:6px">Отзыв</button>
+    <a class="small" href="/admin/registrations">Заявки на регистрацию</a>
+      <a class="small" href="/feedback" style="margin-right:10px">отзывы{% if feedback_new %} ({{ feedback_new }}){% endif %}</a>{% endif %}
+    {% if workspace_guest %}{% include "_guest_register_link.html" %}{% endif %}
+    <form class="inline" method="post" action="/logout"><button class="secondary small" type="submit">{{ 'Завершить сессию' if workspace_guest else 'Выйти (' ~ user ~ ')' }}</button></form>
     {% endif %}
   </div>
 </header>
@@ -35,8 +38,10 @@
   {% block content %}{% endblock %}
 </main>
 <footer class="wrap muted small" style="padding-bottom:24px">{{ site_title }} · версия {{ app_version }}{% if user %} · <a href="/ui/v2?next={{ request.url.path|urlencode }}">новый интерфейс</a>{% endif %}</footer>
-{% if user %}{% include "_feedback.html" %}{% endif %}
+{% if admin and user %}{% include "_feedback.html" %}{% endif %}
+{% if not user %}{% include "_guest_actions.html" %}{% endif %}
 <script src="/static/app.js?v={{ asset_version }}"></script>
+{% if workspace_guest %}<script type="module" src="/static/guest-session.mjs?v={{ asset_version }}"></script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>
