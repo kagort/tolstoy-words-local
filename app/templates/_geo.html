@@ -62,6 +62,25 @@
       {% for k, v in [('world', 'весь мир'), ('europe', 'Европа'), ('asia', 'Азия'), ('africa', 'Африка'), ('north america', 'Северная Америка'), ('south america', 'Южная Америка')] %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
   </div>
   {% if geo.points %}<div id="chart-geo" class="chart" style="min-height:560px"></div>
+  {% if geo_mode == 'places' %}
+  <div class="row" style="align-items:center;flex-wrap:wrap">
+    <label for="geo-era">Эпоха</label>
+    <select id="geo-era">
+      <option value="bc2000">2000 год до н. э.</option>
+      <option value="bc1">1 год н. э. (карта 1 года до н. э.)</option>
+      <option value="1000">1000 год</option>
+      <option value="1815">1815 год</option>
+      <option value="modern" selected>Современная карта</option>
+    </select>
+    <input id="geo-timeline" type="range" min="0" max="4" value="4" aria-label="Смена эпохи">
+  </div>
+  <div class="help" id="geo-era-source" hidden>
+    Приблизительные границы государств и культурных областей.
+    Наведите курсор на область, чтобы увидеть название из
+    <a href="/static/history/README.txt" target="_blank" rel="noopener">Historical Basemaps, André Ourednik</a>.
+  </div>
+  <div id="geo-era-status" role="status" class="help"></div>
+  {% endif %}
   {% elif geo.query and not geo.total %}<p class="muted">Ничего не найдено</p>
   {% elif geo.query %}<p class="muted">Найденные места не имеют координат</p>
   {% else %}<p class="muted">В выборке нет мест с координатами.</p>{% endif %}

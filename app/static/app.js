@@ -49,7 +49,7 @@ function drawChart(id, data, layout) {
   data = tokenScales(data);
   const overview = location.pathname === '/analysis' && (new URLSearchParams(location.search).get('tab') || 'overview') === 'overview';
   const restrictExport = document.body.hasAttribute('data-workspace-guest') && location.pathname !== '/dashboard' && !overview;
-  Plotly.newPlot(el, data, plotLayout(layout), { responsive: true, displaylogo: false, locale: 'ru',
+  return Plotly.newPlot(el, data, plotLayout(layout), { responsive: true, displaylogo: false, locale: 'ru',
     modeBarButtonsToRemove: restrictExport ? ['toImage'] : [],
     toImageButtonOptions: { format: 'png', filename: id, scale: 2 },
     topojsonURL: '/static/topojson/' });  // контуры карты мира лежат локально: интернет не нужен

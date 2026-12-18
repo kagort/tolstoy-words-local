@@ -70,6 +70,70 @@ document.addEventListener('DOMContentLoaded', () => {
   renderGeo(document.getElementById('geo-results'));
 });
 
+// Поиск заменяет весь блок результатов, включая карту.
+let selectedEra = 'modern';
+const historicalMaps = new Map();
+
+async function historicalLayer(era) {
+  if (!historicalMaps.has(era)) {
+    const response = await fetch('/static/history/world_' + era + '.geojson');
+    if (!response.ok) throw Error('Map HTTP ' + response.status);
+    const data = await response.json();
+    data.features = data.features.filter(f => f.properties.NAME);
+    data.features.forEach((f, i) => { f.id = String(i); });
+    historicalMaps.set(era, data);
+  }
+  const data = historicalMaps.get(era);
+  const names = data.features.map(f => f.properties.NAME);
+  const groups = [...new Set(names)];
+  return {visible: true, geojson: [data], locations: [data.features.map(f => f.id)],
+    text: [names], z: [names.map(name => groups.indexOf(name) % 5)]};
+}
+
+function setupTimeline(root, el, ready) {
+  const select = root.querySelector('#geo-era');
+  const slider = root.querySelector('#geo-timeline');
+  const source = root.querySelector('#geo-era-source');
+  const status = root.querySelector('#geo-era-status');
+  function sync() {
+    slider.value = select.selectedIndex;
+    slider.setAttribute('aria-valuetext', select.selectedOptions[0].text);
+  }
+  let current = 'modern';
+  let revision = 0;
+  async function change() {
+    const request = ++revision;
+    const era = selectedEra = select.value;
+    sync();
+    status.textContent = 'Загрузка карты…';
+    try {
+      await ready;
+      const modern = era === 'modern';
+      const layer = modern ? {visible: false} : await historicalLayer(era);
+      if (request !== revision || !el.isConnected) return;
+      await Plotly.update(el, layer, {'geo.showcountries': modern}, [0]);
+      if (request !== revision || !el.isConnected) return;
+      current = era;
+      source.hidden = modern;
+      status.textContent = '';
+    } catch (error) {
+      if (request !== revision || !el.isConnected) return;
+      console.error(error);
+      selectedEra = select.value = current;
+      sync();
+      status.textContent = 'Не удалось сменить карту. Повторите попытку.';
+    }
+  }
+  select.addEventListener('change', change);
+  slider.addEventListener('input', () => {
+    select.selectedIndex = Number(slider.value);
+    change();
+  });
+  select.value = selectedEra;
+  sync();
+  if (selectedEra !== current) change();
+}
+
 function renderGeo(root) {
   const {geo, mode, kindsData, mentions} = JSON.parse(root.querySelector('#geo-data').textContent);
   const open = name => showMarked(mentions + '&name=' + encodeURIComponent(name), 'Упоминания: ' + name);
@@ -88,6 +152,12 @@ function renderGeo(root) {
       colorbar: { title: 'упоминаний', tickvals: [0, 1, 2, 3, 4], ticktext: ['0', '10', '100', '1000', '10000'], len: 0.6 },
       hovertemplate: '<b>%{customdata[0]}</b><br>всего: %{customdata[1]} (сама страна: %{customdata[2]})<br>%{customdata[3]}<extra></extra>' });
   } else {
+    // Постоянный индекс подложки сохраняет индексы точек и маршрута.
+    traces.push({type: 'choropleth', visible: false, locationmode: 'geojson-id',
+      showscale: false, showlegend: false, zmin: 0, zmax: 4,
+      colorscale: [[0, '#8bbda8'], [0.25, '#e4bb81'], [0.5, '#b8a6ce'], [0.75, '#84b4d1'], [1, '#dd9887']],
+      marker: {opacity: 0.55, line: {color: cssVar('--muted'), width: 0.65}},
+      hovertemplate: '%{text}<extra></extra>'});
     if (geo.background.length) {
       traces.push({type: 'scattergeo', mode: 'markers', hoverinfo: 'skip', showlegend: false,
         lon: geo.background.map(p => p[0]), lat: geo.background.map(p => p[1]),
@@ -116,7 +186,8 @@ function renderGeo(root) {
         hovertemplate: '<b>%{customdata[0]}</b><br>упоминаний: %{customdata[1]}<br>%{customdata[2]}<extra></extra>' });
     });
   }
-  const geoLayout = scope => ({ geo: { scope, resolution: 110, showcountries: true, countrycolor: cssVar('--border'), showland: true,
+  const geoLayout = scope => ({ geo: { scope, resolution: 110, showcountries: el.layout?.geo?.showcountries ?? true,
+    showsubunits: false, countrycolor: cssVar('--border'), showland: true,
     landcolor: cssVar('--accent-soft'), showocean: true, oceancolor: cssVar('--panel'), showlakes: false, coastlinecolor: cssVar('--border'),
     projection: { type: scope === 'world' ? 'natural earth' : 'mercator' }, bgcolor: 'rgba(0,0,0,0)' },
     margin: { l: 0, r: 0, t: 0, b: 0 }, height: 560, legend: { orientation: 'h', x: 0, y: 1.02 } });
@@ -137,9 +208,10 @@ function renderGeo(root) {
     return {lataxis: {range: range('lat')}, lonaxis: {range: range('lon')}};
   }
   if (geo.query && mode === 'places') Object.assign(layout.geo, view(geo.points));
-  drawChart('chart-geo', traces, layout);
+  const ready = drawChart('chart-geo', traces, layout);
   scope.addEventListener('change', () => Plotly.relayout(el, {geo: geoLayout(scope.value).geo}));
   if (mode === 'countries' || !el.on) return geo;
+  setupTimeline(root, el, ready);
 
   const rows = new Map([...root.querySelectorAll('tr[data-place]')].map(row => [row.dataset.place, row]));
   el.on('plotly_click', ev => {
