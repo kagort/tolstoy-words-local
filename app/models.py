@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     SmallInteger,
     String,
     Table,
@@ -312,6 +313,27 @@ class EntityAlias(Base):
     canonical: Mapped[str] = mapped_column(Text)
     text_id: Mapped[int | None] = mapped_column(ForeignKey("texts.id", ondelete="CASCADE"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CustomMap(Base):
+    """Изображение и разметка в схеме текущего пользователя."""
+
+    __tablename__ = "custom_maps"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    title: Mapped[str] = mapped_column(String(120))
+    mime: Mapped[str] = mapped_column(String(16))
+    image: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    points: Mapped[list] = mapped_column(JSONB, default=list)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MapPin(Base):
+    __tablename__ = "map_pins"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    map_id: Mapped[str] = mapped_column(ForeignKey("custom_maps.id", ondelete="CASCADE"))
+    text_id: Mapped[int | None] = mapped_column(ForeignKey("texts.id", ondelete="CASCADE"), unique=True)
+    corpus_id: Mapped[int | None] = mapped_column(ForeignKey("corpora.id", ondelete="CASCADE"), unique=True)
 
 
 class Place(Base):

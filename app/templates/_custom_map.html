@@ -1,0 +1,78 @@
+<link rel="stylesheet" href="/static/custom-map.css?v={{ file_version('custom-map.css') }}">
+<input form="sel-form" type="hidden" name="geo_mode" value="custom">
+{% if current_map %}<input form="sel-form" type="hidden" name="last_map" value="{{ current_map.id }}">{% endif %}
+<section id="cm" class="panel" data-query="{{ sel.query(False) }}" data-id="{{ current_map.id if current_map else '' }}">
+  <div class="row cm-bar">
+    {% if current_map %}
+    <select id="cm-switch" aria-label="Мои карты">
+      {% for m in custom_maps %}<option value="{{ m.id }}" {{ 'selected' if current_map.id == m.id }}>{{ m.title }}</option>{% endfor %}
+    </select>
+    {% else %}<h2>Своя карта</h2>{% endif %}
+    <button type="button" class="shrink" id="cm-upload">Загрузить карту</button>
+    {% if current_map %}<button type="button" class="secondary small shrink" id="cm-delete">Удалить карту</button>{% endif %}
+  </div>
+  <form id="cm-file" {{ 'hidden' if current_map }}>
+    <p>Загрузите карту вымышленного мира, план города или схему. Подойдут JPG и PNG до 8 МБ.</p>
+    <div class="row">
+      <input type="file" name="image" accept="image/jpeg,image/png" aria-label="Изображение" required>
+      <input type="text" name="title" maxlength="120" required placeholder="Название карты" aria-label="Название карты">
+      <button type="submit" class="shrink">Сохранить карту</button>
+    </div>
+  </form>
+  {% if guest_mode or workspace_guest %}<p class="help">До трёх карт на время гостевой сессии.</p>
+  {% elif not admin %}<p class="help">Карта хранится три дня после последнего изменения разметки или загрузки.</p>{% endif %}
+  <p id="cm-error" role="alert"></p>
+  {% if current_map %}
+  <div class="row cm-bar">
+    <button class="secondary small shrink" type="button" id="cm-minus" aria-label="Уменьшить">−</button>
+    <button class="secondary small shrink" type="button" id="cm-fit">Вписать</button>
+    <button class="secondary small shrink" type="button" id="cm-plus" aria-label="Увеличить">+</button>
+    <label class="check shrink"><input id="cm-labels" type="checkbox"> Подписи</label>
+    <label class="shrink">Яркость точек <input id="cm-alpha" type="range" min="25" max="100" value="85"></label>
+    <div class="spacer"></div>
+    {% for key in pins %}
+    <button class="small secondary shrink" type="button" data-bind="{{ key }}" data-target="{{ 'текст' if key == 'text' else 'корпус' }}"></button>
+    {% endfor %}
+  </div>
+  {% if not pins %}<p class="help">Чтобы закрепить карту, выберите один текст или корпус.</p>{% endif %}
+  <div class="cm-grid">
+    <div>
+      <div id="cm-viewport" tabindex="0" aria-label="Изображение карты">
+        <div id="cm-board"><img draggable="false" src="/api/custom-maps/{{ current_map.id }}/image" alt="{{ current_map.title }}"><div id="cm-dots"></div></div>
+      </div>
+      <p id="cm-guide" role="status" class="help"></p>
+      <div id="cm-legend"></div>
+    </div>
+    <aside>
+      <input type="search" id="cm-search" aria-label="Найти место" placeholder="Найти место…">
+      <h3>На карте <span id="cm-total"></span></h3>
+      <div id="cm-placed"></div>
+      <h3>Не размещены <span id="cm-left"></span></h3>
+      <div id="cm-free"></div>
+    </aside>
+  </div>
+  <dialog id="cm-dialog">
+    <form id="cm-edit">
+      <h2 id="cm-title">Добавить место</h2>
+      <label>Название на карте<input name="caption" type="text" required maxlength="200" list="cm-names"></label>
+      <datalist id="cm-names">{% for loc in locations %}<option value="{{ loc.name }}">{{ loc.count }}</option>{% endfor %}</datalist>
+      <label>Тип места<select name="kind">{% for key, label in map_kinds.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
+      <label>Место из текста<select name="entity"><option value="">Искать по названию на карте</option>
+        {% for loc in locations %}<option value="{{ loc.name }}">{{ loc.name }} · {{ loc.count }}</option>{% endfor %}
+      </select></label>
+      <label>Другие написания через запятую<textarea name="variants" rows="2" placeholder="Например, Ривенделла, Ривенделле"></textarea></label>
+      <div class="help">Для ручных названий и вариантов учитываются точные совпадения слов без учёта регистра и различий е/ё.</div>
+      <p id="cm-form-error" role="alert"></p>
+      <div class="row">
+        <button type="submit" class="small">Сохранить</button>
+        <button type="button" id="cm-cancel" class="small secondary">Отмена</button>
+        <button type="button" id="cm-move" class="small secondary">Перенести</button>
+        <button type="button" id="cm-remove" class="small secondary">Удалить точку</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="marked-box" class="panel" style="display:none"><h3 id="marked-title"></h3><div id="marked"></div></div>
+  <script id="cm-data" type="application/json">{{ {"places":locations,"pins":pins,"kinds":map_kinds}|tojson }}</script>
+  {% endif %}
+</section>
+<script defer src="/static/custom-map.js?v={{ file_version('custom-map.js') }}"></script>

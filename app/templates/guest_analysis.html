@@ -12,7 +12,7 @@
 {% if busy %}<p class="flash info">Обработка материалов ещё идёт. Обновите результаты после её завершения.</p>{% endif %}
 <form id="sel-form" class="panel row" method="get" action="/guest/analysis">
   <input type="hidden" name="tab" value="{{ tab }}">
-  {% if tab == 'geo' %}<input type="hidden" name="geo_mode" value="{{ geo_mode }}">{% endif %}
+  {% if tab == 'geo' and geo_mode != 'custom' %}<input type="hidden" name="geo_mode" value="{{ geo_mode }}">{% endif %}
   <div><label for="guest-text">Текст</label>
     <select id="guest-text" name="texts"><option value="">Все тексты</option>
       {% for t in texts %}<option value="{{ t.id }}" {{ 'selected' if t.id in sel.texts }}>{{ t.title }}</option>{% endfor %}

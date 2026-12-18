@@ -1661,11 +1661,18 @@ def analysis(request: Request, db: Session = Depends(get_session)):
 
 
 def _geo_context(db: Session, request: Request, sel) -> dict:
+    from app.services.custom_maps import pins
     from app.services.dict_build import PLACE_MODES
     from app.services.geo import EDIT_KINDS, KIND_LABELS, place_map
+    from app.web.custom_maps import context as map_context
 
     qp = request.query_params
-    mode = "countries" if qp.get("geo_mode") == "countries" else "places"
+    pinned = pins(db, sel)
+    mode = qp.get("geo_mode") or ("custom" if any(pinned.values()) else "places")
+    if mode == "custom":
+        requested = qp.get("map_id") or (qp.get("last_map") if not any(pinned.values()) else None)
+        return dict(geo_mode=mode, **map_context(db, sel, requested, pinned))
+    mode = "countries" if mode == "countries" else "places"
     highlight = mode == "places" and qp.get("geo_highlight") == "1"
     geo = place_map(db, sel.ids, top=None, query=qp.get("geo_q", "").strip(), highlight=highlight)
     # Ограничиваем только число тяжёлых форм правки, карта и итоги охватывают все результаты.
