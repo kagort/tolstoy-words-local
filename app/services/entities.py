@@ -247,6 +247,7 @@ def entity_index(session: Session, text_ids: list[int], etype: str | None = None
     edited = set(ovr["ovr"]) | set(ovr["glob"]) | {n for _, n in ovr["text"]}
     need_feats = features or bool(flags & {"noise", "init", "lower"})
     feats = name_features(session, text_ids, ovr, hidden_only) if need_feats and agg else {}
+    place_names = []
     items, n_noise = [], 0
     for a in agg.values():
         typ = a["types"].most_common(1)[0][0]
@@ -262,6 +263,8 @@ def entity_index(session: Session, text_ids: list[int], etype: str | None = None
             n_noise += it["noise"] >= NOISE_MIN
         if etype and typ != etype:
             continue
+        if etype == "LOC" and query:
+            place_names.append(a["name"])
         if query and not match_mask(query, [a["name"], *a["variants"]]):
             continue
         if not _pass_flags(it, flags):
@@ -271,7 +274,7 @@ def entity_index(session: Session, text_ids: list[int], etype: str | None = None
         items.sort(key=lambda x: (-x["noise"], -x["count"]))
     else:
         items.sort(key=lambda x: -x["count"])
-    return {"items": items[:top] if top else items, "total": len(items), "by_type": dict(by_type),
+    return {"items": items[:top] if top else items, "place_names": place_names, "total": len(items), "by_type": dict(by_type),
             "all_names": [x["name"] for x in items], "n_hidden": len(n_hidden), "n_noise": n_noise if need_feats else None,
             "n_mentions": sum(x["count"] for x in items), "missing": texts_without_entities(session, text_ids)}
 

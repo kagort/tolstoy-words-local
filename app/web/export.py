@@ -639,7 +639,7 @@ def export_geo(fmt: str, request: Request, db: Session = Depends(get_session)):
         raise HTTPException(400)
     from app.services.geo import KIND_LABELS, country_names, place_map
 
-    g = place_map(db, _selection(db, request).ids, top=10_000)
+    g = place_map(db, _selection(db, request).ids, top=None, query=request.query_params.get("geo_q", "").strip())
     src = {"auto": "справочник", "manual": "вручную", "none": "не на карте", "missing": "не найдено"}
     df = pd.DataFrame([{"Место": p["name"], "Упоминаний": p["count"], "Текстов": p["texts"], "Широта": p["lat"], "Долгота": p["lon"],
                         "Вид": KIND_LABELS.get(p.get("kind") or "", p.get("kind") or ""),

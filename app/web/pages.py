@@ -1330,8 +1330,9 @@ def places_to_dictionary(request: Request, dict_name: str = Form(""), mode: str 
     from app.services.selection import from_params
     from urllib.parse import parse_qs, urlsplit
 
-    sel = from_params(db, parse_qs(urlsplit(back).query))
-    gm = place_map(db, sel.ids, top=5000)
+    params = parse_qs(urlsplit(back).query)
+    sel = from_params(db, params)
+    gm = place_map(db, sel.ids, top=None, query=params.get("geo_q", [""])[0].strip())
     points = gm["points"] + ([] if only_map else gm["unresolved"])
     try:
         d = DB.build_dictionary(db, dict_name, DB.place_groups(points, mode if mode in DB.PLACE_MODES else "place"),
@@ -1659,6 +1660,26 @@ def analysis(request: Request, db: Session = Depends(get_session)):
     return resp
 
 
+def _geo_context(db: Session, request: Request, sel) -> dict:
+    from app.services.dict_build import PLACE_MODES
+    from app.services.geo import EDIT_KINDS, KIND_LABELS, place_map
+
+    qp = request.query_params
+    mode = "countries" if qp.get("geo_mode") == "countries" else "places"
+    highlight = mode == "places" and qp.get("geo_highlight") == "1"
+    geo = place_map(db, sel.ids, top=None, query=qp.get("geo_q", "").strip(), highlight=highlight)
+    # Ограничиваем только число тяжёлых форм правки, карта и итоги охватывают все результаты.
+    size = 300
+    tables = {}
+    for key in ("points", "unresolved"):
+        rows = geo[key]
+        pages = max(1, (len(rows) + size - 1) // size)
+        page = min(pages, max(1, _int(qp.get("geo_" + key)) or 1))
+        tables[key] = dict(rows=rows[(page-1)*size:page*size], page=page, pages=pages)
+    return dict(geo=geo, geo_tables=tables, geo_mode=mode, geo_highlight=highlight,
+                GEO_KINDS=KIND_LABELS, EDIT_KINDS=EDIT_KINDS, PLACE_MODES=PLACE_MODES)
+
+
 def _analysis_page(request: Request, db: Session):
     ctx = _analysis_context(db, request)
     qp = request.query_params
@@ -1682,12 +1703,9 @@ def _analysis_page(request: Request, db: Session):
     elif tab == "entities":
         ctx.update(_entities_context(db, request, dict_id, sel))
     elif tab == "geo":
-        from app.services.geo import EDIT_KINDS, KIND_LABELS, place_map
-
-        from app.services.dict_build import PLACE_MODES
-
-        ctx.update({"geo": place_map(db, sel.ids), "GEO_KINDS": KIND_LABELS, "EDIT_KINDS": EDIT_KINDS, "PLACE_MODES": PLACE_MODES,
-                    "geo_mode": "countries" if qp.get("geo_mode") == "countries" else "places"})
+        ctx.update(_geo_context(db, request, sel))
+        if request.headers.get("X-Geo-Results") == "1":
+            return render(request, "_geo.html", **ctx)
     elif tab == "semantic":
         ctx.update(_semantic_context(db, request, dict_id, sel, entry_id))
     elif tab == "topics":

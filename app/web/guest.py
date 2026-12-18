@@ -232,7 +232,6 @@ def dashboard(request: Request):
 @router.get("/analysis")
 def analysis(request: Request):
     from app.services import analytics as A
-    from app.services.geo import KIND_LABELS, place_map
     from app.web.deps import conc_filters
 
     qp = request.query_params
@@ -247,8 +246,9 @@ def analysis(request: Request):
         if tab == "entities":
             ctx.update(pages._entities_context(db, request, dict_id, sel))
         elif tab == "geo":
-            ctx.update(geo=place_map(db, sel.ids), GEO_KINDS=KIND_LABELS,
-                       geo_mode="countries" if qp.get("geo_mode") == "countries" else "places")
+            ctx.update(pages._geo_context(db, request, sel))
+            if request.headers.get("X-Geo-Results") == "1":
+                return page(request, "_geo.html", **ctx)
         else:
             entries = list(db.scalars(select(DictionaryEntry).where(DictionaryEntry.dictionary_id == dict_id)
                                       .order_by(DictionaryEntry.surface))) if dict_id else []

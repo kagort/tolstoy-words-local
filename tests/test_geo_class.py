@@ -67,3 +67,31 @@ def test_geo_class_and_hide(monkeypatch):
         entities.set_hidden(db, ["Ростов"], False)
         db.flush()
         assert geo.place_map(db, [1])["n_mentions"] == 1
+
+
+def test_geo_search_all_places_and_aliases(monkeypatch):
+    engine = create_engine("sqlite://")
+    for model in (Entity, EntityAlias, EntityOverride, Place):
+        model.__table__.create(engine)
+    monkeypatch.setattr(entities, "texts_without_entities", lambda *_: [])
+    monkeypatch.setattr(geo, "candidates", lambda _: [])
+    with Session(engine) as db:
+        names = [f"Город {n}" for n in range(301)] * 2 + ["Петроград", "Ёлкино", "Москва"]
+        for i, name in enumerate(names, 1):
+            db.add(Entity(id=i, text_id=1, sentence_id=i, etype="LOC", norm=name,
+                          surface=name, start_char=0, end_char=len(name)))
+        db.add(EntityAlias(norm="Петроград", canonical="Санкт-Петербург"))
+        for name in ("Санкт-Петербург", "Москва"):
+            db.add(Place(norm=geo.key(name), source="manual", lat=55, lon=37, country="RU"))
+        db.commit()
+
+        assert len(geo.place_map(db, [1])["unresolved"]) == 300
+        assert geo.place_map(db, [1], query="=елкино")["unresolved"][0]["name"] == "Ёлкино"
+        for query in ("петроград", "*бург", "Санкт*", "=Санкт-Петербург"):
+            result = geo.place_map(db, [1], query=query, highlight=True)
+            assert result["total"] == result["n_mentions"] == 1
+            assert result["points"][0]["name"] == "Санкт-Петербург"
+            assert result["background"] == [[37, 55]]
+        assert geo.place_map(db, [1], query="=Моск")["total"] == 0
+        assert geo.place_map(db, [2], query="Петроград")["total"] == 0
+        assert geo.place_map(db, [1], query="город*", top=None)["total"] == 301

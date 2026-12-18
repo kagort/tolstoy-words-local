@@ -311,3 +311,9 @@ td.val { text-align: right; white-space: normal; overflow-wrap: anywhere; }
 
 /* словарь: категория в строке изменена, но ещё не сохранена */
 input.cat-input.unsaved { border-color: var(--warn); box-shadow: 0 0 0 2px var(--warn-soft); }
+
+#geo-search { flex: 1 1 16rem; min-width: 0; }
+#geo-results .geo-name { font-weight: 600; color: var(--accent); text-align: left; }
+#geo-results .geo-name:hover { text-decoration: underline; }
+#geo-results tr.geo-active td { background: var(--accent-soft); }
+#geo-results[aria-busy="true"] { opacity: .65; pointer-events: none; }

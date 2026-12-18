@@ -211,13 +211,20 @@ def resolve_all(session: Session, names: list[str]) -> dict[str, dict]:
     return out
 
 
-def place_map(session: Session, text_ids: list[int], top: int = 300) -> dict:
+def place_map(session: Session, text_ids: list[int], top: int | None = 300, *,
+              query: str = "", highlight: bool = False) -> dict:
     """Точки карты для выборки: места (LOC) с координатами, частотой и порядком первого упоминания."""
     from app.services.entities import entity_index
 
-    idx = entity_index(session, text_ids, etype="LOC", top=top)
+    idx = entity_index(session, text_ids, etype="LOC", query=query, top=top)
     items = idx["items"]
-    res = resolve_all(session, [it["name"] for it in items])
+    # Контекст для выбора одноимённого города не должен меняться при поиске.
+    names = [it["name"] for it in items]
+    res = resolve_all(session, idx["place_names"] if query and items else names)
+    background = []
+    if highlight and query and items:
+        found = set(names)
+        background = [[r["lon"], r["lat"]] for n, r in res.items() if n not in found and r["lat"] is not None]
     points, unresolved = [], []
     for it in items:
         r = res[it["name"]]
@@ -226,6 +233,7 @@ def place_map(session: Session, text_ids: list[int], top: int = 300) -> dict:
     route = sorted(points, key=lambda p: p["first"]) if len(text_ids) == 1 else []
     countries_rows = country_stats(points)
     return {"points": points, "unresolved": unresolved, "route": [{"name": p["name"], "lat": p["lat"], "lon": p["lon"]} for p in route],
+            "query": query, "background": background,
             "total": idx["total"], "n_mentions": sum(p["count"] for p in points), "single_text": len(text_ids) == 1,
             "to_check": sum(1 for p in points if p.get("ambiguous") or p.get("doubtful")),
             "countries": countries_rows, "outside": next((c for c in countries_rows if c["cc"] is None), None),
