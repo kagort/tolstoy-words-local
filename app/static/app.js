@@ -379,6 +379,85 @@ function syncWord(box) {
 }
 
 // ------------------------------------------------------------ список предложений с подсветкой (имена, совместная встречаемость)
+async function saveMentionEdit(action, query, body, status, button) {
+  button.disabled = true;
+  status.textContent = 'Сохранение…';
+  try {
+    const res = await fetch('/api/entities/' + action + '?' + query, {
+      method:'POST', headers:{'X-Entity-Edit':'1'}, body
+    });
+    const data = await res.json();
+    if (!res.ok) throw Error(typeof data.detail === 'string' ? data.detail : 'Проверьте имя и выбранные упоминания.');
+    location.reload();
+  } catch (error) {
+    status.textContent = error.message;
+    button.disabled = false;
+  }
+}
+
+function reconnectMention(button) {
+  const body = new FormData();
+  body.set('anchor', button.dataset.anchor);
+  body.set('target', button.dataset.target);
+  saveMentionEdit('reconnect', button.dataset.query, body, button.nextElementSibling, button);
+}
+
+function undoMentionSplit(button) {
+  const body = new FormData();
+  body.set('key', button.dataset.key);
+  saveMentionEdit('undo-separation', button.dataset.query, body, button.nextElementSibling, button);
+}
+
+function mentionEditor(box, url, data) {
+  const form = document.createElement('form');
+  form.className = 'mention-editor';
+  form.innerHTML = '<div class="row"><span role="status">Отметьте нужные упоминания в тексте.</span>' +
+    '<button type="button" class="small shrink" hidden>Отделить от остальных</button></div>' +
+    '<fieldset hidden><legend>Новая сущность</legend><div class="row">' +
+    '<label>Имя<input name="name" required maxlength="120"></label>' +
+    '<label>Класс<select name="etype"></select></label>' +
+    '<label>Уточнение (необязательно)<input name="detail" maxlength="80" placeholder="Например, ресторан"></label>' +
+    '<button type="submit" class="shrink">Сохранить</button></div>' +
+    '<div class="help">Изменятся только отмеченные вхождения. Если имена совпадают, к новому добавится номер. Отменить можно на вкладке «Имена».</div>' +
+    '<div role="alert"></div></fieldset>';
+  const action = form.querySelector('button');
+  const fields = form.querySelector('fieldset');
+  const selected = new Set();
+  form.elements.namedItem('name').value = data.name;
+  for (const [key, label] of Object.entries(data.classes)) {
+    form.elements.namedItem('etype').add(new Option(label, key, false, key === data.etype));
+  }
+  action.onclick = () => {
+    fields.hidden = !fields.hidden;
+    if (!fields.hidden) form.elements.namedItem('name').focus();
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (!selected.size || fields.hidden) return;
+    const body = new FormData(form);
+    body.set('source', data.name);
+    for (const id of selected) body.append('selected', id);
+    saveMentionEdit('separate', new URL(url,location.href).searchParams, body,
+      form.querySelector('[role=alert]'), form.querySelector('[type=submit]'));
+  };
+  box.append(form);
+  return (mark, id) => {
+    const label = document.createElement('label');
+    label.className = 'mention-choice';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.onchange = () => {
+      if (input.checked) selected.add(id);
+      else selected.delete(id);
+      action.hidden = !selected.size;
+      if (!selected.size) fields.hidden = true;
+      form.querySelector('span').textContent = 'Отмечено упоминаний: ' + selected.size + ' из ' + data.total;
+    };
+    label.append(input, mark);
+    return label;
+  };
+}
+
 async function showMarked(url, title) {
   const res = await fetch(url);
   if (!res.ok) return;
@@ -387,24 +466,53 @@ async function showMarked(url, title) {
   if (!box) return;
   box.innerHTML = '';
   const list = data.sentences || [];
-  for (const s of list) {
-    const p = document.createElement('div'); p.className = 'example';
-    if (!url.startsWith('/guest/')) {
-      const a = document.createElement('a'); a.href = `/sentences/${s.id}`; a.className = 'muted small'; a.title = 'разбор предложения';
-      a.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v5M5 14v-2a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2M12 10v4M4 14h2v4H4zM11 14h2v4h-2zM18 14h2v4h-2zM10 3h4v3h-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>' + s.id + ' '; p.appendChild(a);
+  const selectMark = data.classes && list.length ? mentionEditor(box, url, data) : null;
+  function append(list) {
+    for (const s of list) {
+      const p = document.createElement('div'); p.className = 'example';
+      if (!url.startsWith('/guest/')) {
+        const a = document.createElement('a'); a.href = `/sentences/${s.id}`; a.className = 'muted small'; a.title = 'разбор предложения';
+        a.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v5M5 14v-2a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2M12 10v4M4 14h2v4H4zM11 14h2v4h-2zM18 14h2v4h-2zM10 3h4v3h-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>' + s.id + ' '; p.appendChild(a);
+      }
+      const chars = Array.from(s.text);
+      let pos = 0, index = 0;
+      for (const [st, en] of s.marks || []) {
+        const id = s.mention_ids?.[index++];
+        if (st < pos) continue;
+        p.appendChild(document.createTextNode(chars.slice(pos, st).join('')));
+        const b = document.createElement('mark'); b.textContent = chars.slice(st, en).join(''); p.appendChild(selectMark && id ? selectMark(b, id) : b); pos = en;
+      }
+      p.appendChild(document.createTextNode(chars.slice(pos).join('')));
+      if (s.source) { const src = document.createElement('span'); src.className = 'muted small'; src.textContent = ' — ' + s.source; p.appendChild(src); }
+      box.appendChild(p);
     }
-    let pos = 0;
-    for (const [st, en] of s.marks || []) {
-      if (st < pos) continue;
-      p.appendChild(document.createTextNode(s.text.slice(pos, st)));
-      const b = document.createElement('mark'); b.textContent = s.text.slice(st, en); p.appendChild(b); pos = en;
-    }
-    p.appendChild(document.createTextNode(s.text.slice(pos)));
-    if (s.source) { const src = document.createElement('span'); src.className = 'muted small'; src.textContent = ' — ' + s.source; p.appendChild(src); }
-    box.appendChild(p);
+  }
+  append(list);
+  if (data.next != null) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.textContent = 'Ещё контексты';
+    more.onclick = async () => {
+      more.disabled = true;
+      try {
+        const page = new URL(url, location.href);
+        page.searchParams.set('offset', data.next);
+        const response = await fetch(page);
+        if (!response.ok) throw Error();
+        const result = await response.json();
+        if (!more.isConnected) return;
+        append(result.sentences);
+        more.remove();
+        data.next = result.next;
+        if (data.next != null) box.append(more);
+      } catch {
+        more.textContent = 'Повторить загрузку';
+      } finally { more.disabled = false; }
+    };
+    box.append(more);
   }
   if (!list.length) box.textContent = 'Примеров нет.';
-  const total = data.total && data.total > list.length ? ` (показаны ${list.length} из ${data.total})` : ` (${list.length})`;
+  const total = data.classes ? ' · упоминаний: ' + data.total : data.total && data.total > list.length ? ` (показаны ${list.length} из ${data.total})` : ` (${list.length})`;
   document.getElementById('marked-title').textContent = title + total;
   const wrap = document.getElementById('marked-box');
   wrap.style.display = '';

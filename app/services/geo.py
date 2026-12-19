@@ -170,10 +170,13 @@ def describe(c: Cand, name: str = "") -> str:
 def resolve_all(session: Session, names: list[str]) -> dict[str, dict]:
     """{имя: {lat, lon, source, label, options}} — source: manual | auto | none (не на карте) | missing (не найдено)."""
     manual = {p.norm: p for p in session.scalars(select(Place).where(Place.norm.in_([key(n) for n in names] or ["-"])))}
+    from app.services.mention_splits import names as split_names
+
+    separated = split_names(session)
     cands = {}
     for n in names:
         m = manual.get(key(n))
-        opts = candidates(n)
+        opts = candidates(separated.get(n, n))
         if m is not None and m.kind and m.kind != "fictional":  # пользователь указал вид: «Монблан» — гора, а не город
             opts = [c for c in opts if SAME_KIND.get(c.kind, c.kind) == m.kind]
         cands[n] = opts
@@ -287,7 +290,9 @@ def set_place(session: Session, name: str, action: str, coords: str = "", option
         p.source, p.lat, p.lon, p.label = "none", None, None, "не на карте"
         return f"«{name}» не показывается на карте"
     if action == "option" and option is not None:
-        opts = candidates(name)
+        from app.services.mention_splits import names as split_names
+
+        opts = candidates(split_names(session).get(name, name))
         if not 0 <= option < len(opts):
             raise ValueError("Нет такого варианта")
         c = opts[option]

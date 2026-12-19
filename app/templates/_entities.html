@@ -33,6 +33,29 @@
 
 <div class="panel" id="marked-box" style="display:none"><h3 style="margin-top:0" id="marked-title"></h3><div id="marked"></div></div>
 
+{% if mention_groups %}
+<details class="panel" id="mention-history">
+  <summary>Разделённые имена в выборке ({{ mention_groups|length }}){% if mention_groups|selectattr('pending')|list %} · Проверьте привязки{% endif %}</summary>
+  <p class="help">Отмена вернёт указанные упоминания к исходным именам только в текущей выборке.</p>
+  {% for group in mention_groups %}
+  <div class="example">
+    {{ group.source }} → <strong>{{ group.label }}</strong> · упоминаний {{ group.count }}
+    <button type="button" class="small secondary" data-key="{{ group.key }}" data-query="{{ selq }}" onclick="undoMentionSplit(this)">Отменить разделение</button>
+    <span role="status"></span>
+    {% for pending in group.pending %}
+    <p>После повторного извлечения нужна проверка. «{{ pending.title }}» — {{ pending.context }}</p>
+    {% for eid, idx, sid in pending.choices %}
+    <div>
+      {% if not guest_mode %}<a target="_blank" rel="noopener" href="/sentences/{{ sid }}">Предложение {{ idx }}</a>{% else %}Предложение {{ idx }}{% endif %}
+      <button type="button" class="small secondary" data-anchor="{{ pending.id }}" data-target="{{ eid }}" data-query="{{ selq }}" onclick="reconnectMention(this)">Выбрать это вхождение</button>
+      <span role="status"></span>
+    </div>
+    {% else %}<p class="help">Точного совпадения нет. Повторно проверьте распознавание в тексте.</p>{% endfor %}
+    {% endfor %}
+  </div>
+  {% endfor %}
+</details>
+{% endif %}
 <div class="panel" id="ent-panel">
   <h3 style="margin-top:0">Указатель имён</h3>
   <div class="fgrid ent-filter">

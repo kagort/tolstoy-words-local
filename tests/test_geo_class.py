@@ -6,7 +6,7 @@ from unittest.mock import Mock
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.models import Entity, EntityAlias, EntityOverride, Place
+from app.models import Entity, EntityAlias, EntityOverride, MentionSplit, Place
 from app.services import entities, geo, matching
 from app.web.deps import templates
 from app.web.pages import entities_etype
@@ -17,7 +17,7 @@ def test_geo_class_form_for_both_tables():
     places = {"points": [{"name": "Ростов", "options": []}],
               "unresolved": [{"name": "Город N", "options": []}]}
     html = templates.get_template("_geo.html").render(
-        request=request, tab="geo", geo=places, geo_mode="places", sel=SimpleNamespace(query=lambda _: ""),
+        request=request, tab="geo", geo=places, epochs={'years':[1815, 2026]}, geo_mode="places", sel=SimpleNamespace(query=lambda _: ""),
         qs=lambda *args, **kwargs: "", icon=lambda _: "", term=lambda _: "",
         PLACE_MODES={}, EDIT_KINDS={}, GEO_KINDS={},
     )
@@ -32,7 +32,7 @@ def test_geo_class_form_for_both_tables():
 
 def test_geo_class_and_hide(monkeypatch):
     engine = create_engine("sqlite://")
-    for model in (Entity, EntityAlias, EntityOverride, Place):
+    for model in (Entity, EntityAlias, EntityOverride, MentionSplit, Place):
         model.__table__.create(engine)
     monkeypatch.setattr(entities, "texts_without_entities", lambda *_: [])
     recalc = Mock()
@@ -71,7 +71,7 @@ def test_geo_class_and_hide(monkeypatch):
 
 def test_geo_search_all_places_and_aliases(monkeypatch):
     engine = create_engine("sqlite://")
-    for model in (Entity, EntityAlias, EntityOverride, Place):
+    for model in (Entity, EntityAlias, EntityOverride, MentionSplit, Place):
         model.__table__.create(engine)
     monkeypatch.setattr(entities, "texts_without_entities", lambda *_: [])
     monkeypatch.setattr(geo, "candidates", lambda _: [])

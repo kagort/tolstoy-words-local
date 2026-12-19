@@ -1235,6 +1235,9 @@ def _entities_context(db: Session, request: Request, dict_id: int, sel, full: bo
            "ETYPES": E.ETYPES, "ETYPE_ONE": E.ETYPE_ONE, "UNITS": E.UNITS, "ENT_FLAGS": E.FLAGS, "NOISE_SURE": E.NOISE_SURE,
            "NAME_MODES": NAME_MODES}
     if full:
+        from app.services.mention_splits import groups
+
+        ctx["mention_groups"] = groups(db, sel.ids)
         ctx["network"] = E.persons_network(db, sel.ids, unit) if ix["n_mentions"] else None
         ctx["ent_dict"] = E.entity_dictionary(db, sel.ids, dict_id, sel.words, cross, unit) if ix["n_mentions"] else None
     return ctx
@@ -1459,7 +1462,45 @@ def entity_mentions(request: Request, db: Session = Depends(get_session)):
     from app.services.selection import from_params
 
     sel = from_params(db, request.query_params)
-    return mentions(db, sel.ids, request.query_params.get("name", ""))
+    return mentions(db, sel.ids, request.query_params.get("name", ""),
+                    offset=max(0, _int(request.query_params.get("offset")) or 0))
+
+
+def _edit_mentions(request, db, operation, *args):
+    from app.services.selection import from_params
+
+    if request.headers.get("X-Entity-Edit") != "1":
+        raise HTTPException(403, "Откройте контексты в приложении.")
+    try:
+        result = operation(db, from_params(db, request.query_params).ids, *args)
+        db.commit()
+        return result
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/api/entities/separate")
+def separate_mentions(request: Request, source: str = Form(...), name: str = Form(..., max_length=120),
+                      etype: str = Form(...), detail: str = Form("", max_length=80),
+                      selected: list[int] = Form(...), db: Session = Depends(get_session)):
+    from app.services.mention_splits import separate
+
+    return _edit_mentions(request, db, separate, source, name, detail, etype, selected)
+
+
+@router.post("/api/entities/undo-separation")
+def undo_separation(request: Request, key: str = Form(...), db: Session = Depends(get_session)):
+    from app.services.mention_splits import undo
+
+    return _edit_mentions(request, db, undo, key)
+
+
+@router.post("/api/entities/reconnect")
+def reconnect_mention(request: Request, anchor: int = Form(...), target: int = Form(...),
+                      db: Session = Depends(get_session)):
+    from app.services.mention_splits import reconnect
+
+    return _edit_mentions(request, db, reconnect, anchor, target)
 
 
 @router.get("/api/entities/cooccurrence")

@@ -147,6 +147,9 @@ def run_ner(job_id: int | None, text_id: int) -> int:
             if job_id:
                 done = k + len(chunk)
                 set_progress(job_id, done / len(sids), f"Имена собственные: {done} из {len(sids)} предложений")
+        from app.services.mention_splits import reapply
+
+        reapply(s, text_id)
         # Отметка нужна и для текстов, в которых имён не найдено.
         s.execute(sql("UPDATE texts SET meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('ner', jsonb_build_object('count', :n)) "
                       "WHERE id = :id"), {"n": total, "id": text_id})
@@ -244,7 +247,10 @@ def entity_index(session: Session, text_ids: list[int], etype: str | None = None
         a["tids"].add(tid)
         a["variants"][norm_name] += c
         a["first"] = min(a["first"], first)
-    edited = set(ovr["ovr"]) | set(ovr["glob"]) | {n for _, n in ovr["text"]}
+    from app.services.mention_splits import names as split_names
+
+    separated = split_names(session)
+    edited = set(separated) | set(ovr["ovr"]) | set(ovr["glob"]) | {n for _, n in ovr["text"]}
     need_feats = features or bool(flags & {"noise", "init", "lower"})
     feats = name_features(session, text_ids, ovr, hidden_only) if need_feats and agg else {}
     place_names = []
@@ -265,7 +271,7 @@ def entity_index(session: Session, text_ids: list[int], etype: str | None = None
             continue
         if etype == "LOC" and query:
             place_names.append(a["name"])
-        if query and not match_mask(query, [a["name"], *a["variants"]]):
+        if query and not match_mask(query, [separated.get(a["name"], a["name"]), a["name"], *a["variants"]]):
             continue
         if not _pass_flags(it, flags):
             continue
@@ -423,36 +429,44 @@ def _texts_of(session: Session, names: list[str]) -> list[int]:
     return list(session.scalars(select(func.distinct(Entity.text_id)).where(Entity.norm.in_(sorted(variants) or [""]))))
 
 
-def _canonical_rows(session: Session, text_ids: list[int], etype: str | None = None):
+def _canonical_rows(session: Session, text_ids: list[int], etype: str | None = None, with_ids=False):
     """Упоминания с каноническими именами: (sentence_id, text_id, paragraph, idx, name, type, start, end)."""
     ovr = overrides(session)
     q = (select(Entity.sentence_id, Entity.text_id, SentenceRow.paragraph_idx, SentenceRow.idx, Entity.norm, Entity.etype,
-                Entity.start_char, Entity.end_char)
+                Entity.start_char, Entity.end_char, Entity.id)
          .join(SentenceRow, SentenceRow.id == Entity.sentence_id).where(Entity.text_id.in_(text_ids or [-1])))
     rows, votes = [], defaultdict(Counter)
-    for sid, tid, par, idx, norm_name, typ, st, en in session.execute(q):
+    for sid, tid, par, idx, norm_name, typ, st, en, eid in session.execute(q):
         name, typ2, hidden = resolve(norm_name, typ, ovr, tid)
         if hidden:
             continue
-        rows.append((sid, tid, par, idx, name, st, en))
+        rows.append((sid, tid, par, idx, name, st, en, eid))
         votes[name][typ2] += 1
     # класс имени — как в указателе (entity_index): у большинства его упоминаний. Иначе персонаж, у которого модель
     # приняла несколько упоминаний за место («у Самгина»), попадал бы в «места × слова словаря» и на карту связей
     cls = {name: c.most_common(1)[0][0] for name, c in votes.items()}
-    for sid, tid, par, idx, name, st, en in rows:
+    for sid, tid, par, idx, name, st, en, eid in rows:
         if etype and cls[name] != etype:
             continue
-        yield sid, tid, par, idx, name, cls[name], st, en
+        row = (sid, tid, par, idx, name, cls[name], st, en)
+        yield (*row, eid) if with_ids else row
 
 
-def mentions(session: Session, text_ids: list[int], name: str, limit: int = 100) -> dict:
-    found = [r for r in _canonical_rows(session, text_ids) if r[4] == name]
-    sids = sorted({r[0] for r in found})[:limit]
-    marks = defaultdict(list)
+def mentions(session: Session, text_ids: list[int], name: str, limit: int = 100, offset: int = 0) -> dict:
+    found = [r for r in _canonical_rows(session, text_ids, with_ids=True) if r[4] == name]
+    all_sids = sorted({r[0] for r in found})
+    sids = all_sids[offset:offset + limit]
+    entries = defaultdict(list)
     for r in found:
-        if r[0] in sids:
-            marks[r[0]].append((r[6], r[7]))
-    return {"total": len(found), "sentences": _sentences(session, sids, marks)}
+        entries[r[0]].append((r[6], r[7], str(r[8])))
+    sentences = _sentences(session, sids, {})
+    for sentence in sentences:
+        spans = sorted(entries[sentence["id"]])
+        sentence["marks"] = [(start, end) for start, end, _ in spans]
+        sentence["mention_ids"] = [eid for _, _, eid in spans]
+    return {"total": len(found), "sentences": sentences, "name": name,
+            "etype": found[0][5] if found else None, "classes": ETYPE_ONE,
+            "next": offset + limit if offset + limit < len(all_sids) else None}
 
 
 def _sentences(session: Session, sids: list[int], marks: dict) -> list[dict]:

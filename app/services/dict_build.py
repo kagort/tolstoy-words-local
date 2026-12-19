@@ -80,9 +80,18 @@ def build_dictionary(session: Session, name: str, groups: list[tuple], descripti
     items = _items(groups)
     if not items:
         raise ValueError("Нет ни одного имени для словаря")
-    d = create_dictionary(session, name, [], description, {"count_names": True}, enqueue_match=False)
+    from app.services.mention_splits import bindings
+
+    bound = bindings(session, {it["surface"] for it in items})
+    settings = {"count_names": True, "from_entities": True, "entity_entries": bound}
+    d = create_dictionary(session, name, [], description, settings, enqueue_match=False)
     for it in items:
-        e = make_entry(it)
+        if it["surface"] in bound:
+            # Уточнение служит названием записи, искать его слова в тексте нельзя.
+            e = make_entry(dict(it, surface=bound[it["surface"]]))
+            e.surface, e.phrase = it["surface"], None
+        else:
+            e = make_entry(it)
         if it["upos"] == "PROPN":  # разбор pymorphy может предложить NOUN — для имени оставляем PROPN
             e.upos, e.verified = "PROPN", True
         d.entries.append(e)

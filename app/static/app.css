@@ -317,3 +317,12 @@ input.cat-input.unsaved { border-color: var(--warn); box-shadow: 0 0 0 2px var(-
 #geo-results .geo-name:hover { text-decoration: underline; }
 #geo-results tr.geo-active td { background: var(--accent-soft); }
 #geo-results[aria-busy="true"] { opacity: .65; pointer-events: none; }
+
+#marked .mention-choice { display:inline-flex; gap:4px; align-items:center; cursor:pointer; margin:0; font:inherit; color:inherit; }
+#marked .mention-choice input { margin:0; width:auto; }
+#marked .mention-choice input:checked + mark { background:#225a93; color:white; }
+.mention-editor { position:sticky; top:64px; z-index:2; padding:8px; background:var(--panel); border-bottom:1px solid var(--border); }
+.mention-editor .row { flex-wrap:wrap; align-items:center; }
+.mention-editor fieldset { border:0; padding:8px 0; margin:0; }
+.mention-editor [hidden] { display:none; }
+.mention-editor:has(fieldset:not([hidden])) { max-height:50vh; overflow:auto; }

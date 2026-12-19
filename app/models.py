@@ -292,6 +292,25 @@ class Entity(Base):
     norm: Mapped[str] = mapped_column(Text)  # начальная форма: «Андрею Болконскому» → «Андрей Болконский»
 
 
+class MentionSplit(Base):
+    """Устойчивая привязка к вхождению. entity_id меняется при повторном извлечении."""
+    __tablename__ = "mention_splits"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[str] = mapped_column(String(32), index=True)
+    text_id: Mapped[int] = mapped_column(ForeignKey("texts.id", ondelete="CASCADE"), index=True)
+    entity_id: Mapped[int | None] = mapped_column(ForeignKey("entities.id", ondelete="SET NULL"), unique=True)
+    sentence_idx: Mapped[int] = mapped_column(Integer)
+    context: Mapped[str] = mapped_column(Text)
+    start_char: Mapped[int] = mapped_column(Integer)
+    end_char: Mapped[int] = mapped_column(Integer)
+    original: Mapped[str] = mapped_column(Text)
+    original_type: Mapped[str] = mapped_column(String(8))
+    source: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    label: Mapped[str] = mapped_column(Text, index=True)
+    etype: Mapped[str] = mapped_column(String(8))
+
+
 class EntityOverride(Base):
     """Ручная правка имени: другой класс, слияние с другим именем (варианты одного героя) или скрытие ошибки."""
 
