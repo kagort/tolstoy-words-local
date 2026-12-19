@@ -38,6 +38,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (controller.signal.aborted) return;
         if (!next) throw Error('Geo search failed: ' + response.status);
         const chart = old.querySelector('#chart-geo');
+        old.dispatchEvent(new Event('geo-dispose'));
         if (chart && window.Plotly) Plotly.purge(chart);
         old.replaceWith(next);
         history.replaceState(history.state, '', response.url);
@@ -91,7 +92,7 @@ async function historicalLayer(era) {
     text: [names], z: [names.map(name => groups.get(name))]};
 }
 
-function setupTimeline(root, el, ready, {years, pins, query}) {
+function setupTimeline(root, el, ready, {years, pins, query}, relief) {
   const byId = id => root.querySelector('#geo-' + id);
   const input = byId('year'), era = byId('era'), slider = byId('timeline');
   const status = byId('era-status'), controls = byId('pins');
@@ -120,8 +121,8 @@ function setupTimeline(root, el, ready, {years, pins, query}) {
     }
     byId('history').hidden = !historyMode;
     byId('era-source').hidden = layer === today;
-    byId('natural').hidden = historyMode && layer !== today;
-    byId('natural').textContent = base === 'physical' ? 'Береговая линия, реки и озёра · Natural Earth' : 'Современная карта · Natural Earth';
+    byId('natural').hidden = base === 'physical' || (historyMode && layer !== today);
+    byId('natural').textContent = 'Современная карта · Natural Earth';
     input.value = Math.abs(year);
     input.max = year < 0 ? -years[0] : today;
     era.value = Math.sign(year);
@@ -182,8 +183,16 @@ function setupTimeline(root, el, ready, {years, pins, query}) {
       const physical = base === 'physical';
       const data = historical ? await historicalLayer(layer < 0 ? 'bc' + -layer : layer) : {visible:false};
       if (request !== revision || !el.isConnected) return;
-      await Plotly.update(el, data, {'geo.showcountries': !historical && !physical,
-        'geo.showlakes': physical, 'geo.showrivers': physical}, [0]);
+      relief.toggle(physical);
+      el.style.display = physical ? 'none' : '';
+      if (!physical) {
+        if (current.base === 'physical') {
+          await Plotly.Plots.resize(el);
+          const scope = byId('scope');
+          if (scope.value !== el.layout.geo.scope) scope.dispatchEvent(new Event('change'));
+        }
+        await Plotly.update(el, data, {'geo.showcountries': !historical}, [0]);
+      }
       if (request !== revision || !el.isConnected) return;
       current = state;
       status.textContent = '';
@@ -191,6 +200,8 @@ function setupTimeline(root, el, ready, {years, pins, query}) {
       if (request !== revision || !el.isConnected) return;
       console.error(error);
       selectedEra = current;
+      relief.toggle(current.base === 'physical');
+      el.style.display = current.base === 'physical' ? 'none' : '';
       sync(current);
       status.textContent = 'Не удалось сменить карту. Повторите попытку.';
     } finally {
@@ -288,7 +299,9 @@ function renderGeo(root) {
     showrivers: el.layout?.geo?.showrivers ?? false, showsubunits: false, countrycolor: cssVar('--border'), showland: true,
     landcolor: cssVar('--accent-soft'), showocean: true, oceancolor: cssVar('--panel'), showlakes: el.layout?.geo?.showlakes ?? false, coastlinecolor: cssVar('--border'),
     projection: { type: scope === 'world' ? 'natural earth' : 'mercator' }, bgcolor: 'rgba(0,0,0,0)' },
-    margin: { l: 0, r: 0, t: 0, b: 0 }, height: 560, legend: { orientation: 'h', x: 0, y: 1.02 } });
+    // Панель Plotly остаётся у верхнего края. Легенда занимает своё поле под картой.
+    margin: { l: 0, r: 0, t: 40, b: 0 }, height: 560,
+    legend: { orientation: 'h', x: 0, y: -0.025, yanchor: 'top' } });
   const scope = root.querySelector('#geo-scope');
   const layout = geoLayout('world');
   function view(points) {
@@ -307,11 +320,13 @@ function renderGeo(root) {
   }
   if (geo.query && mode === 'places') Object.assign(layout.geo, view(geo.points));
   const ready = drawChart('chart-geo', traces, layout);
-  scope.addEventListener('change', () => Plotly.relayout(el, {geo: geoLayout(scope.value).geo}));
+  let relief;
+  scope.addEventListener('change', () => relief?.visible() ? relief.region() : Plotly.relayout(el, {geo: geoLayout(scope.value).geo}));
   if (mode === 'countries' || !el.on) return geo;
-  setupTimeline(root, el, ready, epochs);
 
   const rows = new Map([...root.querySelectorAll('tr[data-place]')].map(row => [row.dataset.place, row]));
+  relief = reliefView(root, geo, traces, rows, open);
+  setupTimeline(root, el, ready, epochs, relief);
   el.on('plotly_click', ev => {
     const d = ev.points[0].customdata;
     if (d) open(d[0]);
@@ -330,11 +345,13 @@ function renderGeo(root) {
       const focus = row.querySelector('.geo-focus');
       focus.addEventListener('click', () => {
         scope.value = 'world';
+        if (relief.visible()) return relief.focus(name);
         const point = {lat: trace.lat[i], lon: trace.lon[i]};
         Plotly.relayout(el, {geo: {...geoLayout('world').geo, ...view([point])}});
         el.scrollIntoView({block: 'center', behavior: 'smooth'});
       });
       const mark = on => {
+        if (relief.visible()) return relief.mark(name, on);
         const widths = trace.lat.map((_, j) => on && j === i ? 4 : 1);
         Plotly.restyle(el, {'marker.line.width': [widths]}, [index]);
       };

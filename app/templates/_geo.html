@@ -64,6 +64,17 @@
   </div>
   {% if geo.points %}<div id="chart-geo" class="chart" style="min-height:560px"></div>
   {% if geo_mode == 'places' %}
+  <div id="geo-relief" hidden>
+    <div id="relief-map" aria-label="Физическая карта мест"></div>
+    <div class="row relief-options">
+      <label>Насыщенность <input type="range" id="relief-color" min="0" max="150" value="100"></label>
+      <label class="check"><input type="checkbox" id="relief-rivers" checked> Реки</label>
+      <label class="check"><input type="checkbox" id="relief-labels" checked> Названия мест</label>
+      {% if geo.route|length > 1 %}<label class="check"><input type="checkbox" id="relief-route"> Маршрут</label>{% endif %}
+      <button type="button" class="secondary small shrink" id="relief-fit">Все точки</button>
+    </div>
+    <div id="relief-error" role="status"></div>
+  </div>
   <div id="geo-history" hidden>
     <div class="row" style="align-items:center;flex-wrap:wrap">
       <label for="geo-year">Год</label>
@@ -166,6 +177,12 @@
   "mentions": ("/guest" if guest_mode else "") ~ "/api/entities/mentions?" ~ sel.query(False)
 }|tojson }}</script>
 </div>
+{% if geo_mode == 'places' %}
+<link rel="stylesheet" href="/static/leaflet/leaflet.css">
+<link rel="stylesheet" href="/static/relief.css?v={{ file_version('relief.css') }}">
+<script defer src="/static/leaflet/leaflet.js"></script>
+<script defer src="/static/relief.js?v={{ file_version('relief.js') }}"></script>
+{% endif %}
 <script defer src="/static/geo.js?v={{ file_version('geo.js') }}"></script>
 {% endif %}
 {% endif %}
