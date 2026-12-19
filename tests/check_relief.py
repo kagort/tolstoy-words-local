@@ -22,6 +22,15 @@ def check():
         for line in lines:
             assert len(line) >= 2
             assert all(-90 <= lat <= 90 and -180 <= lon <= 180 for lat, lon in line)
+    borders = json.loads((ROOT / "borders.json").read_text(encoding="utf8"))
+    assert borders["lines"] and borders["labels"]
+    for line in borders["lines"]:
+        assert len(line) >= 2
+        assert all(-90 <= lat <= 90 and -180 <= lon <= 180 for lat, lon in line)
+        assert all(abs(a[1] - b[1]) <= 180 for a, b in zip(line, line[1:]))
+    assert all(-90 <= lat <= 90 and -180 <= lon <= 180 and name
+               for lat, lon, name in borders["labels"])
+    print(len(borders["lines"]), "borders,", len(borders["labels"]), "labels OK")
     print(len(expected), "tiles,", sum(map(len, rivers.values())), "river paths OK")
 
 

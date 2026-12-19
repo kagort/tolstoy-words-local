@@ -24,3 +24,17 @@
 #geo-relief .relief-options label { display: flex; align-items: center; gap: 8px; margin: 0; }
 #geo-relief .relief-options input[type=range] { width: 110px; }
 @media (max-width: 580px) { #relief-map { height: 65vh; min-height: 330px; } }
+
+#geo-relief .relief-options label[hidden] { display: none; }
+#geo-relief .relief-options select { width: auto; }
+#relief-map .relief-region {
+  background: transparent;
+  border: none;
+  color: #4a2637;
+  box-shadow: none;
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-shadow: 0 0 3px white, 1px 1px white, -1px -1px white;
+}
+#relief-map .relief-region::before { display: none; }

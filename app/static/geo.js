@@ -75,7 +75,7 @@ document.addEventListener('DOMContentLoaded', () => {
 let selectedEra;
 const historicalMaps = new Map();
 
-async function historicalLayer(era) {
+async function historicalMap(era) {
   if (!historicalMaps.has(era)) {
     const response = await fetch('/static/history/world_' + era + '.geojson');
     if (!response.ok) throw Error('Map HTTP ' + response.status);
@@ -85,7 +85,10 @@ async function historicalLayer(era) {
     if (historicalMaps.size >= 4) historicalMaps.delete(historicalMaps.keys().next().value);
     historicalMaps.set(era, data);
   }
-  const data = historicalMaps.get(era);
+  return historicalMaps.get(era);
+}
+
+function historicalLayer(data) {
   const names = data.features.map(f => f.properties.NAME);
   const groups = new Map([...new Set(names)].map((name, i) => [name, i % 5]));
   return {visible: true, geojson: [data], locations: [data.features.map(f => f.id)],
@@ -98,6 +101,9 @@ function setupTimeline(root, el, ready, {years, pins, query}, relief) {
   const status = byId('era-status'), controls = byId('pins');
   const links = document.querySelectorAll('a[data-base]');
   const today = years.at(-1);
+  const borders = root.querySelector('#relief-borders');
+  const timelineVisible = state => state.base === 'history' ||
+    (state.base === 'physical' && state.borders === 'history');
   const date = y => Math.abs(y) + (y < 0 ? ' г. до н. э.' : ' г.');
   const ordinal = y => y < 0 ? y + 1 : y;
   function choose(year) {
@@ -112,7 +118,9 @@ function setupTimeline(root, el, ready, {years, pins, query}, relief) {
   let revision = 0;
   function sync(state) {
     const {base, year, layer} = state;
-    const historyMode = base === 'history';
+    const historyMode = timelineVisible(state);
+    borders.value = state.borders || 'none';
+    root.querySelector('#relief-regions-option').hidden = borders.value === 'none';
     for (const link of links) {
       const active = link.dataset.base === base;
       link.setAttribute('aria-current', active ? 'true' : 'false');
@@ -163,7 +171,14 @@ function setupTimeline(root, el, ready, {years, pins, query}, relief) {
       const response = await fetch('/api/epochs?' + params, {method:'POST', headers:{'X-Map-Edit':'1'}});
       if (!response.ok) throw Error(response.status);
       pins = (await response.json()).pins;
-      if (el.isConnected && revision === before) await change(initial());
+      if (el.isConnected && revision === before) {
+        const next = initial();
+        if (current.base === 'physical') {
+          next.borders = current.borders === 'history' && next.base === 'modern' ? 'none' : current.borders;
+          next.base = 'physical';
+        }
+        await change(next);
+      }
     } catch (error) {
       status.textContent = 'Не удалось сохранить настройку. Повторите попытку.';
     } finally {
@@ -179,19 +194,22 @@ function setupTimeline(root, el, ready, {years, pins, query}, relief) {
     try {
       await ready;
       const {base, layer} = state;
-      const historical = base === 'history' && layer !== today;
+      const historical = timelineVisible(state) && layer !== today;
       const physical = base === 'physical';
-      const data = historical ? await historicalLayer(layer < 0 ? 'bc' + -layer : layer) : {visible:false};
+      let data = null;
+      if (historical) data = await historicalMap(layer < 0 ? 'bc' + -layer : layer);
+      else if (physical && state.borders && state.borders !== 'none') data = await modernBorders();
       if (request !== revision || !el.isConnected) return;
       relief.toggle(physical);
       el.style.display = physical ? 'none' : '';
-      if (!physical) {
+      if (physical) relief.overlay(data);
+      else {
         if (current.base === 'physical') {
           await Plotly.Plots.resize(el);
           const scope = byId('scope');
           if (scope.value !== el.layout.geo.scope) scope.dispatchEvent(new Event('change'));
         }
-        await Plotly.update(el, data, {'geo.showcountries': !historical}, [0]);
+        await Plotly.update(el, historical ? historicalLayer(data) : {visible:false}, {'geo.showcountries': !historical}, [0]);
       }
       if (request !== revision || !el.isConnected) return;
       current = state;
@@ -213,12 +231,16 @@ function setupTimeline(root, el, ready, {years, pins, query}, relief) {
     event.preventDefault();
     change({...selectedEra, base:link.dataset.base});
   };
-  slider.oninput = () => change(choose(years[slider.value]));
+  borders.onchange = () => change({...selectedEra, borders:borders.value});
+  function selectYear(year) {
+    change({...selectedEra, ...choose(year), base:selectedEra.base});
+  }
+  slider.oninput = () => selectYear(years[slider.value]);
   input.oninput = () => { controls.hidden = Number(input.value) * Number(era.value) !== current.year; };
   input.onkeydown = event => { if (event.key === 'Enter') input.blur(); };
   input.onchange = era.onchange = () => {
     input.max = era.value === '-1' ? -years[0] : today;
-    if (input.reportValidity()) change(choose(Number(input.value) * Number(era.value)));
+    if (input.reportValidity()) selectYear(Number(input.value) * Number(era.value));
     else controls.hidden = true;
   };
   const state = selectedEra || initial();
@@ -226,6 +248,17 @@ function setupTimeline(root, el, ready, {years, pins, query}, relief) {
   const explicit = url.searchParams.get('geo_base');
   if (!selectedEra && ['modern','physical','history'].includes(explicit)) {
     state.base = explicit;
+    const overlay = url.searchParams.get('geo_borders');
+    if (explicit === 'physical' && ['modern','history'].includes(overlay)) {
+      state.borders = overlay;
+      const year = Number(url.searchParams.get('geo_year'));
+      if (overlay === 'history' && Number.isInteger(year) && year && year >= years[0] && year <= today) {
+        state.year = year;
+        state.layer = choose(year).layer;
+      }
+    }
+    url.searchParams.delete('geo_borders');
+    url.searchParams.delete('geo_year');
     // Переход со своей карты действует один раз. При загрузке снова учитываем закрепление.
     url.searchParams.delete('geo_base');
     history.replaceState(history.state, '', url);

@@ -67,6 +67,14 @@
   <div id="geo-relief" hidden>
     <div id="relief-map" aria-label="Физическая карта мест"></div>
     <div class="row relief-options">
+      <label>Границы
+        <select id="relief-borders">
+          <option value="none">Без границ</option>
+          <option value="modern">Современные</option>
+          <option value="history">Исторические</option>
+        </select>
+      </label>
+      <label id="relief-regions-option" class="check" hidden><input type="checkbox" id="relief-regions"> Названия территорий</label>
       <label>Насыщенность <input type="range" id="relief-color" min="0" max="150" value="100"></label>
       <label class="check"><input type="checkbox" id="relief-rivers" checked> Реки</label>
       <label class="check"><input type="checkbox" id="relief-labels" checked> Названия мест</label>
