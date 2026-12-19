@@ -2,10 +2,11 @@
 {% if tab == 'geo' %}
 <div class="row" style="margin-bottom:12px">
   <nav class="tabs-inline" aria-label="Вид карты">
-    {% if geo_mode == 'custom' %}
-    <a href="{{ request.url.path }}{{ qs(request, geo_mode='places', map_id=None) }}">Карта мира</a> · <strong>Своя карта</strong>
-    {% else %}
-    <strong>Карта мира</strong> · <a href="{{ request.url.path }}{{ qs(request, geo_mode='custom', map_id=None) }}">Своя карта</a>
+    {% for key, label in [('modern','Современная'), ('physical','Физическая'), ('history','Историческая')] %}
+    <a data-base="{{ key }}" href="{{ request.url.path }}{{ qs(request, geo_mode='places', geo_base=key, map_id=None) }}">{{ label }}</a> ·
+    {% endfor %}
+    {% if geo_mode == 'custom' %}<strong>Своя карта</strong>{% else %}
+    <a id="geo-custom" href="{{ request.url.path }}{{ qs(request, geo_mode='custom', geo_base=None, map_id=None) }}">Своя карта</a>
     {% endif %}
   </nav>
 </div>
@@ -63,22 +64,23 @@
   </div>
   {% if geo.points %}<div id="chart-geo" class="chart" style="min-height:560px"></div>
   {% if geo_mode == 'places' %}
-  <div class="row" style="align-items:center;flex-wrap:wrap">
-    <label for="geo-era">Эпоха</label>
-    <select id="geo-era">
-      <option value="bc2000">2000 год до н. э.</option>
-      <option value="bc1">1 год н. э. (карта 1 года до н. э.)</option>
-      <option value="1000">1000 год</option>
-      <option value="1815">1815 год</option>
-      <option value="modern" selected>Современная карта</option>
-    </select>
-    <input id="geo-timeline" type="range" min="0" max="4" value="4" aria-label="Смена эпохи">
+  <div id="geo-history" hidden>
+    <div class="row" style="align-items:center;flex-wrap:wrap">
+      <label for="geo-year">Год</label>
+      <input id="geo-year" type="number" min="1" max="2026" required style="max-width:7em">
+      <select id="geo-era" aria-label="Эра" style="max-width:9em">
+        <option value="1">н. э.</option><option value="-1">до н. э.</option>
+      </select>
+      <input id="geo-timeline" type="range" min="0" max="{{ epochs.years|length - 1 }}" aria-label="Смена эпохи" style="flex:1;min-width:12em">
+    </div>
+    <strong id="geo-date" aria-live="polite"></strong>
+    <div class="help" id="geo-era-source">
+      Границы государств и культурных областей приблизительны. Названия видны при наведении.
+      <a href="/static/history/README.txt" target="_blank" rel="noopener">Historical Basemaps, André Ourednik</a>.
+    </div>
   </div>
-  <div class="help" id="geo-era-source" hidden>
-    Приблизительные границы государств и культурных областей.
-    Наведите курсор на область, чтобы увидеть название из
-    <a href="/static/history/README.txt" target="_blank" rel="noopener">Historical Basemaps, André Ourednik</a>.
-  </div>
+  <div class="help" id="geo-natural">Natural Earth</div>
+  <div id="geo-pins" class="small"></div>
   <div id="geo-era-status" role="status" class="help"></div>
   {% endif %}
   {% elif geo.query and not geo.total %}<p class="muted">Ничего не найдено</p>
@@ -160,7 +162,7 @@
   регионы и исторические названия — в файле <code>app/data/places_extra_ru.tsv</code> (его можно дополнять). Интернет не нужен.</p>
 
 <script type="application/json" id="geo-data">{{ {
-  "geo": geo, "mode": geo_mode, "kindsData": GEO_KINDS,
+  "geo": geo, "epochs": epochs, "mode": geo_mode, "kindsData": GEO_KINDS,
   "mentions": ("/guest" if guest_mode else "") ~ "/api/entities/mentions?" ~ sel.query(False)
 }|tojson }}</script>
 </div>

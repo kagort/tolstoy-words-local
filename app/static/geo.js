@@ -71,7 +71,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // Поиск заменяет весь блок результатов, включая карту.
-let selectedEra = 'modern';
+let selectedEra;
 const historicalMaps = new Map();
 
 async function historicalLayer(era) {
@@ -81,65 +81,163 @@ async function historicalLayer(era) {
     const data = await response.json();
     data.features = data.features.filter(f => f.properties.NAME);
     data.features.forEach((f, i) => { f.id = String(i); });
+    if (historicalMaps.size >= 4) historicalMaps.delete(historicalMaps.keys().next().value);
     historicalMaps.set(era, data);
   }
   const data = historicalMaps.get(era);
   const names = data.features.map(f => f.properties.NAME);
-  const groups = [...new Set(names)];
+  const groups = new Map([...new Set(names)].map((name, i) => [name, i % 5]));
   return {visible: true, geojson: [data], locations: [data.features.map(f => f.id)],
-    text: [names], z: [names.map(name => groups.indexOf(name) % 5)]};
+    text: [names], z: [names.map(name => groups.get(name))]};
 }
 
-function setupTimeline(root, el, ready) {
-  const select = root.querySelector('#geo-era');
-  const slider = root.querySelector('#geo-timeline');
-  const source = root.querySelector('#geo-era-source');
-  const status = root.querySelector('#geo-era-status');
-  function sync() {
-    slider.value = select.selectedIndex;
-    slider.setAttribute('aria-valuetext', select.selectedOptions[0].text);
+function setupTimeline(root, el, ready, {years, pins, query}) {
+  const byId = id => root.querySelector('#geo-' + id);
+  const input = byId('year'), era = byId('era'), slider = byId('timeline');
+  const status = byId('era-status'), controls = byId('pins');
+  const links = document.querySelectorAll('a[data-base]');
+  const today = years.at(-1);
+  const date = y => Math.abs(y) + (y < 0 ? ' г. до н. э.' : ' г.');
+  const ordinal = y => y < 0 ? y + 1 : y;
+  function choose(year) {
+    const distance = y => Math.abs(ordinal(year) - ordinal(y));
+    return {base:'history', year, layer:years.reduce((a,b) => distance(a) <= distance(b) ? a : b)};
   }
-  let current = 'modern';
+  function initial() {
+    const pin = pins.text?.year ? pins.text : pins.corpus;
+    return pin?.year ? {base:'history', year:pin.year, layer:pin.layer} : {...choose(1815), base:'modern'};
+  }
+  let current = {...choose(1815), base:'modern'};
   let revision = 0;
-  async function change() {
+  function sync(state) {
+    const {base, year, layer} = state;
+    const historyMode = base === 'history';
+    for (const link of links) {
+      const active = link.dataset.base === base;
+      link.setAttribute('aria-current', active ? 'true' : 'false');
+      link.style.fontWeight = active ? 'bold' : '';
+      link.style.textDecoration = active ? 'none' : '';
+    }
+    byId('history').hidden = !historyMode;
+    byId('era-source').hidden = layer === today;
+    byId('natural').hidden = historyMode && layer !== today;
+    byId('natural').textContent = base === 'physical' ? 'Береговая линия, реки и озёра · Natural Earth' : 'Современная карта · Natural Earth';
+    input.value = Math.abs(year);
+    input.max = year < 0 ? -years[0] : today;
+    era.value = Math.sign(year);
+    slider.value = years.indexOf(layer);
+    const label = layer === today ? 'современная карта' : date(layer);
+    slider.setAttribute('aria-valuetext', label);
+    byId('date').textContent = year === layer ? date(year) : 'Выбран ' + date(year) + ' · ближайшая карта — ' + label;
+    controls.replaceChildren();
+    for (const [scope, title] of [['text','Текст'], ['corpus','Корпус']]) {
+      const pin = pins[scope];
+      if (!pin || (!historyMode && !pin.year)) continue;
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.style.alignItems = 'center';
+      row.style.flexWrap = 'wrap';
+      row.append(title + ' «' + pin.title + '»' + (pin.year ? ' · закреплено ' + date(pin.year) : ''));
+      function action(label, value) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary small shrink';
+        button.textContent = label;
+        button.onclick = () => save(scope, value);
+        row.append(button);
+      }
+      if (historyMode && pin.year !== year) action('Закрепить ' + date(year), year);
+      if (pin.year) action('Открепить', null);
+      controls.append(row);
+    }
+    if (historyMode && !controls.childElementCount) controls.textContent = 'Чтобы закрепить эпоху, выберите один текст или корпус.';
+  }
+  async function save(scope, year) {
+    const params = new URLSearchParams(query);
+    params.set('scope', scope);
+    if (year !== null) params.set('year', year);
+    controls.inert = true;
+    const before = revision;
+    try {
+      const response = await fetch('/api/epochs?' + params, {method:'POST', headers:{'X-Map-Edit':'1'}});
+      if (!response.ok) throw Error(response.status);
+      pins = (await response.json()).pins;
+      if (el.isConnected && revision === before) await change(initial());
+    } catch (error) {
+      status.textContent = 'Не удалось сохранить настройку. Повторите попытку.';
+    } finally {
+      controls.inert = false;
+    }
+  }
+  async function change(state) {
     const request = ++revision;
-    const era = selectedEra = select.value;
-    sync();
+    selectedEra = state;
+    sync(state);
+    controls.hidden = true;
     status.textContent = 'Загрузка карты…';
     try {
       await ready;
-      const modern = era === 'modern';
-      const layer = modern ? {visible: false} : await historicalLayer(era);
+      const {base, layer} = state;
+      const historical = base === 'history' && layer !== today;
+      const physical = base === 'physical';
+      const data = historical ? await historicalLayer(layer < 0 ? 'bc' + -layer : layer) : {visible:false};
       if (request !== revision || !el.isConnected) return;
-      await Plotly.update(el, layer, {'geo.showcountries': modern}, [0]);
+      await Plotly.update(el, data, {'geo.showcountries': !historical && !physical,
+        'geo.showlakes': physical, 'geo.showrivers': physical}, [0]);
       if (request !== revision || !el.isConnected) return;
-      current = era;
-      source.hidden = modern;
+      current = state;
       status.textContent = '';
     } catch (error) {
       if (request !== revision || !el.isConnected) return;
       console.error(error);
-      selectedEra = select.value = current;
-      sync();
+      selectedEra = current;
+      sync(current);
       status.textContent = 'Не удалось сменить карту. Повторите попытку.';
+    } finally {
+      if (request === revision) controls.hidden = false;
     }
   }
-  select.addEventListener('change', change);
-  slider.addEventListener('input', () => {
-    select.selectedIndex = Number(slider.value);
-    change();
-  });
-  select.value = selectedEra;
-  sync();
-  if (selectedEra !== current) change();
+  for (const link of links) link.onclick = event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    change({...selectedEra, base:link.dataset.base});
+  };
+  slider.oninput = () => change(choose(years[slider.value]));
+  input.oninput = () => { controls.hidden = Number(input.value) * Number(era.value) !== current.year; };
+  input.onkeydown = event => { if (event.key === 'Enter') input.blur(); };
+  input.onchange = era.onchange = () => {
+    input.max = era.value === '-1' ? -years[0] : today;
+    if (input.reportValidity()) change(choose(Number(input.value) * Number(era.value)));
+    else controls.hidden = true;
+  };
+  const state = selectedEra || initial();
+  const url = new URL(location.href);
+  const explicit = url.searchParams.get('geo_base');
+  if (!selectedEra && ['modern','physical','history'].includes(explicit)) {
+    state.base = explicit;
+    // Переход со своей карты действует один раз. При загрузке снова учитываем закрепление.
+    url.searchParams.delete('geo_base');
+    history.replaceState(history.state, '', url);
+  }
+  change(state);
 }
 
 function renderGeo(root) {
-  const {geo, mode, kindsData, mentions} = JSON.parse(root.querySelector('#geo-data').textContent);
+  const {geo, epochs, mode, kindsData, mentions} = JSON.parse(root.querySelector('#geo-data').textContent);
   const open = name => showMarked(mentions + '&name=' + encodeURIComponent(name), 'Упоминания: ' + name);
   root.addEventListener('click', e => {
     if (e.target.closest('.geo-name')) open(e.target.closest('[data-place]').dataset.place);
   });
+  for (const link of document.querySelectorAll('a[data-base], #geo-custom')) {
+    link.onclick = null;
+    const url = new URL(link.href);
+    for (const key of ['geo_q','geo_highlight']) {
+      const value = new URLSearchParams(location.search).get(key);
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    link.href = url;
+  }
   const el = root.querySelector('#chart-geo');
   if (!el || !window.Plotly) return geo;
   const maxC = geo.points.reduce((n, p) => Math.max(p.count, n), 1);
@@ -187,8 +285,8 @@ function renderGeo(root) {
     });
   }
   const geoLayout = scope => ({ geo: { scope, resolution: 110, showcountries: el.layout?.geo?.showcountries ?? true,
-    showsubunits: false, countrycolor: cssVar('--border'), showland: true,
-    landcolor: cssVar('--accent-soft'), showocean: true, oceancolor: cssVar('--panel'), showlakes: false, coastlinecolor: cssVar('--border'),
+    showrivers: el.layout?.geo?.showrivers ?? false, showsubunits: false, countrycolor: cssVar('--border'), showland: true,
+    landcolor: cssVar('--accent-soft'), showocean: true, oceancolor: cssVar('--panel'), showlakes: el.layout?.geo?.showlakes ?? false, coastlinecolor: cssVar('--border'),
     projection: { type: scope === 'world' ? 'natural earth' : 'mercator' }, bgcolor: 'rgba(0,0,0,0)' },
     margin: { l: 0, r: 0, t: 0, b: 0 }, height: 560, legend: { orientation: 'h', x: 0, y: 1.02 } });
   const scope = root.querySelector('#geo-scope');
@@ -211,7 +309,7 @@ function renderGeo(root) {
   const ready = drawChart('chart-geo', traces, layout);
   scope.addEventListener('change', () => Plotly.relayout(el, {geo: geoLayout(scope.value).geo}));
   if (mode === 'countries' || !el.on) return geo;
-  setupTimeline(root, el, ready);
+  setupTimeline(root, el, ready, epochs);
 
   const rows = new Map([...root.querySelectorAll('tr[data-place]')].map(row => [row.dataset.place, row]));
   el.on('plotly_click', ev => {

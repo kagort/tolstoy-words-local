@@ -19,7 +19,7 @@ from app import __version__
 from app.config import settings
 from app.models import CURRENT_USER
 from app.services import accounts, guests
-from app.web import custom_maps, export, guest, pages, quick_analysis, registration
+from app.web import custom_maps, epochs, export, guest, pages, quick_analysis, registration
 from app.web.deps import is_admin
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -115,6 +115,7 @@ def create_app() -> FastAPI:
 
     app.include_router(pages.router)
     app.include_router(custom_maps.router)
+    app.include_router(epochs.router)
     app.include_router(registration.router)
     app.include_router(guest.router)
     app.include_router(quick_analysis.router)

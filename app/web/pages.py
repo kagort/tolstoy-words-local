@@ -1665,6 +1665,7 @@ def _geo_context(db: Session, request: Request, sel) -> dict:
     from app.services.dict_build import PLACE_MODES
     from app.services.geo import EDIT_KINDS, KIND_LABELS, place_map
     from app.web.custom_maps import context as map_context
+    from app.web.epochs import context as epoch_context
 
     qp = request.query_params
     pinned = pins(db, sel)
@@ -1683,7 +1684,8 @@ def _geo_context(db: Session, request: Request, sel) -> dict:
         pages = max(1, (len(rows) + size - 1) // size)
         page = min(pages, max(1, _int(qp.get("geo_" + key)) or 1))
         tables[key] = dict(rows=rows[(page-1)*size:page*size], page=page, pages=pages)
-    return dict(geo=geo, geo_tables=tables, geo_mode=mode, geo_highlight=highlight,
+    return dict(epochs=epoch_context(db, sel) if mode == "places" else None,
+                geo=geo, geo_tables=tables, geo_mode=mode, geo_highlight=highlight,
                 GEO_KINDS=KIND_LABELS, EDIT_KINDS=EDIT_KINDS, PLACE_MODES=PLACE_MODES)
 
 

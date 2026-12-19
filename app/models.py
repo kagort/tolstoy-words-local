@@ -336,6 +336,15 @@ class MapPin(Base):
     corpus_id: Mapped[int | None] = mapped_column(ForeignKey("corpora.id", ondelete="CASCADE"), unique=True)
 
 
+class EpochPin(Base):
+    __tablename__ = "epoch_pins"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    year: Mapped[int] = mapped_column(Integer)
+    layer: Mapped[int] = mapped_column(Integer)
+    text_id: Mapped[int | None] = mapped_column(ForeignKey("texts.id", ondelete="CASCADE"), unique=True)
+    corpus_id: Mapped[int | None] = mapped_column(ForeignKey("corpora.id", ondelete="CASCADE"), unique=True)
+
+
 class Place(Base):
     """Координаты места для географической карты (ключ — начальная форма имени, как в entities.norm)."""
 
