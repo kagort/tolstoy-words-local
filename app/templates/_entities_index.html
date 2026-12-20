@@ -16,9 +16,11 @@
 {% if not guest_mode %}<form id="bulk-form" method="post" action="/entities/merge" class="ent-actions">
   <input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="names_all" value="">
   <div class="ent-count small"><strong>Найдено: {{ ents.total }}</strong>{% if ents.total > ents['items']|length %} <span class="muted">(показаны первые {{ ents['items']|length }})</span>{% endif %}
-    · <span id="ent-checked">отмечено: 0</span>
+    · <span id="ent-checked" data-total="{{ ents.total }}" aria-live="polite">отмечено: 0</span>
     · <a href="#" onclick="entCheckAll(true); return false;">отметить все найденные</a> · <a href="#" onclick="entCheckAll(false); return false;">снять</a>
-    {% if ents.n_hidden and not ent_hidden %} · <a href="#" onclick="entShowHidden(); return false;">скрытые ({{ ents.n_hidden }})</a>{% endif %}</div>
+    {% if ents.n_hidden and not ent_hidden %} · <a href="#" onclick="entShowHidden(); return false;">скрытые ({{ ents.n_hidden }})</a>{% endif %}
+    {% if not ent_hidden %}<button type="button" class="small secondary" data-selected-mentions data-query="{{ selq }}" onclick="showSelectedMentions()" disabled>Упоминания</button>{% endif %}
+  </div>
   <div class="ent-buttons">
     {% if ent_hidden %}
     <button type="button" onclick="entHide(entChecked(), false)">↩ Вернуть отмеченные</button>
@@ -26,18 +28,20 @@
     <button type="button" class="danger" onclick="entHide(entChecked(), true)" title="«это не имя»: скрыть отмеченные во всех текстах (можно вернуть)">{{ icon('trash') }}Не имя — скрыть</button>
     <span class="pair"><select name="etype" aria-label="класс"><option value="">класс как у модели</option>{% for k, v in ETYPE_ONE.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
       <button type="submit" class="secondary" formaction="/entities/etype" onclick="return entPrepare()">Перенести в класс</button></span>
-    <span class="pair"><input type="text" name="canonical" id="merge-canonical" placeholder="имя персонажа (пусто — самое длинное)">
+    <span class="pair ent-merge-fields"><input type="text" name="canonical" id="merge-canonical" placeholder="имя персонажа (пусто — самое длинное)">
       <select name="scope" aria-label="где"><option value="all">во всех текстах</option>
-        {% for t in ent_texts[:200] %}<option value="{{ t.id }}" {{ 'selected' if ent_texts|length == 1 }}>только в «{{ t.title|truncate(40) }}»</option>{% endfor %}</select>
-      <button type="submit" class="secondary" formaction="/entities/merge" onclick="return entPrepare()">Объединить</button></span>
-    <details class="inline-details ent-dict"><summary class="btn secondary">{{ icon('book') }}Словарь из отмеченных</summary>
-      <div class="ent-dict-form">
-        <label>Название словаря</label><input type="text" name="dict_name" placeholder="например: Персонажи «Войны и мира»">
-        <label>Категория записи</label><select name="mode">{% for k, v in NAME_MODES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
-        <p class="help">Каждое отмеченное имя и все его варианты станут записями; многословные — словосочетаниями.
-          Частоты по категориям покажут частоты персонажей.</p>
-        <button type="submit" formaction="/entities/to-dictionary" onclick="return entPrepare()">Создать словарь</button>
-      </div></details>
+        {% for t in ent_texts[:200] %}<option value="{{ t.id }}" {{ 'selected' if ent_texts|length == 1 }}>только в «{{ t.title|truncate(40) }}»</option>{% endfor %}</select></span>
+    <div class="ent-name-actions">
+      <button type="submit" class="secondary" formaction="/entities/merge" onclick="return entPrepare()">Объединить</button>
+      <details class="inline-details ent-dict"><summary class="btn">{{ icon('book') }}Словарь из отмеченных</summary>
+        <div class="ent-dict-form">
+          <label for="ent-dict-name">Название словаря</label><input id="ent-dict-name" type="text" name="dict_name" placeholder="например: Персонажи «Войны и мира»">
+          <label for="ent-dict-mode">Категория записи</label><select id="ent-dict-mode" name="mode">{% for k, v in NAME_MODES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+          <p class="help">Каждое отмеченное имя и все его варианты станут записями; многословные — словосочетаниями.
+            Частоты по категориям покажут частоты персонажей.</p>
+          <button id="ent-create-dict" type="submit" formaction="/entities/to-dictionary" onclick="return entPrepare()">Создать словарь</button>
+        </div></details>
+    </div>
     {% endif %}
   </div>
 </form>
@@ -45,7 +49,7 @@
 {% if guest_mode %}<p class="small"><strong>Найдено: {{ ents.total }}</strong>{% if ents.total > ents['items']|length %} · показано {{ ents['items']|length }}{% endif %}</p>{% endif %}
 <div class="table-scroll">
 <table class="ent-table">
-  <tr><th>{% if not guest_mode %}<input type="checkbox" title="отметить все на странице" onchange="document.querySelectorAll('.merge-check').forEach(c => { c.checked = this.checked; }); entCount()">{% endif %}</th>
+  <tr><th>{% if not guest_mode %}<input type="checkbox" id="ent-page" title="отметить все на странице" onchange="document.querySelectorAll('.merge-check').forEach(c => { c.checked = this.checked; }); entCount()">{% endif %}</th>
     <th>Имя (начальная форма)</th><th>Класс</th><th class="num">Упоминаний</th><th class="num">Текстов</th>
     {% if 'noise' in ent_flags %}<th class="num">Шум</th><th>Почему</th>{% else %}<th>Варианты персонажа</th>{% endif %}<th></th><th></th></tr>
   {% for e in ents['items'] %}

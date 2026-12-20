@@ -1466,6 +1466,15 @@ def entity_mentions(request: Request, db: Session = Depends(get_session)):
                     offset=max(0, _int(request.query_params.get("offset")) or 0))
 
 
+@router.post("/api/entities/mentions")
+def selected_entity_mentions(request: Request, names: list[str], db: Session = Depends(get_session)):
+    from app.services.entities import selected_mentions
+    from app.services.selection import from_params
+
+    sel = from_params(db, request.query_params)
+    return selected_mentions(db, sel.ids, set(names), offset=max(0, _int(request.query_params.get("offset")) or 0))
+
+
 def _edit_mentions(request, db, operation, *args):
     from app.services.selection import from_params
 

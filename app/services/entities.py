@@ -453,20 +453,37 @@ def _canonical_rows(session: Session, text_ids: list[int], etype: str | None = N
 
 
 def mentions(session: Session, text_ids: list[int], name: str, limit: int = 100, offset: int = 0) -> dict:
-    found = [r for r in _canonical_rows(session, text_ids, with_ids=True) if r[4] == name]
-    all_sids = sorted({r[0] for r in found})
-    sids = all_sids[offset:offset + limit]
+    return selected_mentions(session, text_ids, {name}, limit, offset)
+
+
+def selected_mentions(session: Session, text_ids: list[int], names: set[str],
+                      limit: int | None = 100, offset: int = 0) -> dict:
+    """One row per sentence, in reading order. Only single-name results are editable."""
     entries = defaultdict(list)
-    for r in found:
-        entries[r[0]].append((r[6], r[7], str(r[8])))
-    sentences = _sentences(session, sids, {})
+    order = {}
+    etype = None
+    for sid, tid, _, idx, name, kind, start, end, eid in _canonical_rows(session, text_ids, with_ids=True):
+        if name in names:
+            order[sid] = (tid, idx)
+            entries[sid].append((start, end, name, str(eid)))
+            etype = kind
+    stop = offset + limit if limit is not None else None
+    sids = sorted(order, key=order.get)[offset:stop]
+    sentences = []
+    # Keep large exports below the database's parameter limit.
+    for i in range(0, len(sids), 5000):
+        sentences.extend(_sentences(session, sids[i:i + 5000], {}))
     for sentence in sentences:
         spans = sorted(entries[sentence["id"]])
-        sentence["marks"] = [(start, end) for start, end, _ in spans]
-        sentence["mention_ids"] = [eid for _, _, eid in spans]
-    return {"total": len(found), "sentences": sentences, "name": name,
-            "etype": found[0][5] if found else None, "classes": ETYPE_ONE,
-            "next": offset + limit if offset + limit < len(all_sids) else None}
+        sentence["marks"] = [(start, end) for start, end, _, _ in spans]
+        sentence["names"] = list(dict.fromkeys(span[2] for span in spans))
+        if len(names) == 1:
+            sentence["mention_ids"] = [span[3] for span in spans]
+    result = {"total": sum(map(len, entries.values())), "sentence_count": len(entries), "sentences": sentences,
+              "next": stop if stop is not None and stop < len(entries) else None}
+    if len(names) == 1:
+        result.update(name=next(iter(names)), etype=etype, classes=ETYPE_ONE)
+    return result
 
 
 def _sentences(session: Session, sids: list[int], marks: dict) -> list[dict]:

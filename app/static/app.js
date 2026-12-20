@@ -458,12 +458,47 @@ function mentionEditor(box, url, data) {
   };
 }
 
-async function showMarked(url, title) {
-  const res = await fetch(url);
-  if (!res.ok) return;
+function showSelectedMentions() {
+  const names = entChecked();
+  const button = document.querySelector('#bulk-form [data-selected-mentions]');
+  if (!button || !names.length) return;
+  const label = names.length <= 4 ? names.join(', ') : names.slice(0, 3).join(', ') + ' и ещё ' + (names.length - 3);
+  showMarked('/api/entities/mentions?' + button.dataset.query, 'Упоминания: ' + label, names)
+    .catch(() => toast('Не удалось загрузить упоминания.'));
+}
+
+async function downloadMentions(button, url, options) {
+  button.disabled = true;
+  try {
+    const response = await fetch('/export/entity-mentions.xlsx' + new URL(url, location.href).search, options);
+    if (!response.ok) throw Error();
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await response.blob());
+    link.download = 'entity-mentions.xlsx';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  } catch {
+    toast('Не удалось выгрузить предложения. Повторите попытку.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+let markedRequest = 0;
+async function showMarked(url, title, names = null) {
+  const request = ++markedRequest;
+  const options = names ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(names)} : undefined;
+  const res = await fetch(url, options);
+  if (!res.ok) return toast('Не удалось загрузить контексты.');
   const data = await res.json();
+  if (request !== markedRequest) return;
   const box = document.getElementById('marked');
   if (!box) return;
+  const download = document.getElementById('ent-export-mentions');
+  if (download) {
+    download.hidden = !names || !data.sentence_count;
+    download.onclick = download.hidden ? null : () => downloadMentions(download, url, options);
+  }
   box.innerHTML = '';
   const list = data.sentences || [];
   const selectMark = data.classes && list.length ? mentionEditor(box, url, data) : null;
@@ -497,7 +532,7 @@ async function showMarked(url, title) {
       try {
         const page = new URL(url, location.href);
         page.searchParams.set('offset', data.next);
-        const response = await fetch(page);
+        const response = await fetch(page, options);
         if (!response.ok) throw Error();
         const result = await response.json();
         if (!more.isConnected) return;
@@ -512,7 +547,8 @@ async function showMarked(url, title) {
     box.append(more);
   }
   if (!list.length) box.textContent = 'Примеров нет.';
-  const total = data.classes ? ' · упоминаний: ' + data.total : data.total && data.total > list.length ? ` (показаны ${list.length} из ${data.total})` : ` (${list.length})`;
+  const total = data.sentence_count != null ? ` · упоминаний: ${data.total} · предложений: ${data.sentence_count}`
+    : data.total && data.total > list.length ? ` (показаны ${list.length} из ${data.total})` : ` (${list.length})`;
   document.getElementById('marked-title').textContent = title + total;
   const wrap = document.getElementById('marked-box');
   wrap.style.display = '';
@@ -559,7 +595,9 @@ async function showMarked(url, title) {
 
 // «Вероятно, один персонаж»: отмечает имена группы в указателе и вписывает самое полное имя
 function prefillMerge(names) {
+  entCheckAll(false);
   document.querySelectorAll('.merge-check').forEach(c => { c.checked = names.includes(c.value); });
+  entCount();
   const longest = names.reduce((a, b) => (b.length > a.length ? b : a), '');
   const inp = document.getElementById('merge-canonical');
   if (inp) { inp.value = longest; inp.scrollIntoView({ behavior: 'smooth', block: 'center' }); inp.focus(); }
@@ -582,6 +620,13 @@ async function entRefresh() {
   entCount();
 }
 function initEntityIndex() {
+  entCount();
+  document.getElementById('ent-index')?.addEventListener('keydown', event => {
+    if (event.target.id === 'ent-dict-name' && event.key === 'Enter' && !event.isComposing) {
+      event.preventDefault();
+      document.getElementById('ent-create-dict').click();
+    }
+  });
   document.querySelectorAll('[data-ent-live]').forEach(el => {
     const ev = el.type === 'search' ? 'input' : 'change';
     el.addEventListener(ev, () => { clearTimeout(entTimer); entTimer = setTimeout(entRefresh, el.type === 'search' ? 300 : 0); });
@@ -601,9 +646,12 @@ function entAllNames() {
   return el ? JSON.parse(el.textContent) : [];
 }
 function entCheckAll(on) {
-  document.querySelectorAll('.merge-check').forEach(c => { c.checked = on; });
+  const boxes = [...document.querySelectorAll('.merge-check')];
+  boxes.forEach(c => { c.checked = on; });
+  // Visible names are submitted by their own checkboxes, so they can be unchecked.
+  const visible = new Set(boxes.map(c => c.value));
   const f = document.querySelector('#bulk-form [name="names_all"]');
-  if (f) f.value = on ? entAllNames().join('\n') : '';
+  if (f) f.value = on ? entAllNames().filter(n => !visible.has(n)).join('\n') : '';
   entCount();
 }
 function entChecked() {
@@ -612,10 +660,73 @@ function entChecked() {
   if (f && f.value) f.value.split('\n').forEach(n => names.add(n));
   return [...names];
 }
+function initEntityNetwork(chart, showMentions) {
+  const mentions = document.getElementById('ent-network-mentions');
+  chart.on('plotly_click', event => {
+    const name = event.points[0]?.customdata?.[0];
+    if (!name) return;
+    if (!mentions) return showMentions(name);
+    const box = [...document.querySelectorAll('.merge-check')].find(c => c.value === name);
+    if (box) {
+      box.checked = !box.checked;
+    } else {
+      // Only names matching the current filters may be selected beyond the first 300.
+      const field = document.querySelector('#bulk-form [name="names_all"]');
+      if (!field || !entAllNames().includes(name)) {
+        const note = document.getElementById('ent-network-note');
+        const link = document.createElement('button');
+        link.type = 'button';
+        link.className = 'small secondary';
+        link.textContent = 'Упоминания: ' + name;
+        link.onclick = () => showMentions(name);
+        note.replaceChildren('Имя вне текущего списка. ', link);
+        return;
+      }
+      const extra = new Set(field.value.split('\n').filter(Boolean));
+      if (!extra.delete(name)) extra.add(name);
+      field.value = [...extra].join('\n');
+    }
+    entCount();
+  });
+  if (mentions) entCount();
+}
+
+function syncEntityNetwork(names) {
+  const counter = document.getElementById('ent-network-count');
+  const chart = document.getElementById('chart-net');
+  if (!counter || !chart?.data?.length) return;
+  counter.textContent = 'В указателе отмечено: ' + names.length;
+  document.getElementById('ent-network-note').textContent = '';
+  const selected = new Set(names);
+  const index = chart.data.length - 1;
+  const active = chart.data[index].customdata.map(([name]) => selected.has(name));
+  const accent = cssVar('--accent'), highlight = cssVar('--warn');
+  Plotly.restyle(chart, {
+    'marker.color': [active.map(on => on ? highlight : accent)],
+    'marker.line.color': cssVar('--text'),
+    'marker.line.width': [active.map(on => on ? 3 : 0)]
+  }, [index]);
+}
+
 function entCount() {
   const el = document.getElementById('ent-checked');
-  const f = document.querySelector('#bulk-form [name="names_all"]');
-  if (el) el.textContent = `отмечено: ${entChecked().length}` + (f && f.value ? ' (все найденные)' : '');
+  if (!el) return;
+  const names = entChecked();
+  document.querySelectorAll('[data-selected-mentions]').forEach(b => { b.disabled = !names.length; });
+  syncEntityNetwork(names);
+  const count = names.length;
+  const checked = document.querySelectorAll('.merge-check:checked').length;
+  const visible = document.querySelectorAll('.merge-check').length;
+  const page = document.getElementById('ent-page');
+  if (page) {
+    page.checked = visible > 0 && checked === visible;
+    page.indeterminate = checked > 0 && checked < visible;
+  }
+  const note = count && count === Number(el.dataset.total) ? ' (все найденные)'
+    : count > checked ? ` (за пределами таблицы: ${count - checked})` : '';
+  el.textContent = `отмечено: ${count}` + note;
+  const submit = document.getElementById('ent-create-dict');
+  if (submit) submit.textContent = `Создать словарь · имён: ${count}`;
 }
 function entPrepare() {
   if (!entChecked().length) { toast('Отметьте имена в указателе'); return false; }
