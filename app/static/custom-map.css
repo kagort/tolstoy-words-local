@@ -1,0 +1,30 @@
+#cm [hidden] { display:none!important }
+#cm .cm-bar { align-items:center; gap:8px; margin-bottom:12px }
+#cm .cm-bar label { margin:0 }
+#cm #cm-switch { max-width:360px }
+#cm input[type=range] { width:78px; vertical-align:middle }
+#cm-error, #cm-form-error { color:var(--err) }
+.cm-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(220px,25%); gap:16px }
+#cm-viewport { overflow:auto; background:var(--accent-soft); border:1px solid var(--border); border-radius:8px; max-height:72vh; cursor:crosshair }
+#cm-board { position:relative; width:100% }
+#cm-board img { display:block; width:100%; user-select:none }
+#cm-dots { opacity:var(--alpha,.85) }
+#cm button.cm-dot { position:absolute; transform:translate(-50%,-50%); border-radius:50%; padding:0; min-height:0; min-width:0; border:2px solid white; box-shadow:0 0 0 1px #172033aa,0 1px 5px #0006; cursor:pointer }
+#cm button.cm-dot:hover, #cm button.cm-dot:focus, #cm button.cm-dot.active { outline:3px solid #ffd448; z-index:5 }
+.cm-dot span { position:absolute; left:50%; bottom:calc(100% + 5px); transform:translateX(-50%); padding:3px 6px; border-radius:4px; background:#182435ed; color:white; white-space:nowrap; pointer-events:none; font:12px system-ui }
+#cm-dots:not(.labels) button:not(:hover,:focus,.active) span { display:none }
+#cm-legend { display:flex; gap:12px; flex-wrap:wrap; font-size:12px }
+.cm-key { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px }
+.cm-grid aside { min-width:0 }
+#cm-search { width:100% }
+#cm-placed, #cm-free { max-height:26vh; overflow:auto }
+.cm-line { display:flex; align-items:center; border-bottom:1px solid var(--border); gap:6px; padding:6px 2px; font-size:13px }
+.cm-line:hover, .cm-line.active { background:var(--accent-soft) }
+#cm .cm-line button { font-size:12px; color:var(--accent); flex:none }
+#cm .cm-line .cm-name { flex:1; text-align:left; overflow-wrap:anywhere; font-size:13px }
+#cm-dialog { color:var(--text); background:var(--panel); border:1px solid var(--border); border-radius:12px; width:min(440px,93vw); padding:22px }
+#cm-dialog::backdrop { background:#101d3266 }
+#cm-dialog label { display:block; margin:12px 0 }
+#cm-dialog input, #cm-dialog select, #cm-dialog textarea { display:block; margin-top:5px; width:100% }
+#cm-dialog .row button { flex:1 1 40% }
+@media(max-width:850px) { .cm-grid { grid-template-columns:minmax(0,1fr) } #cm .cm-bar select { min-width:0 } }

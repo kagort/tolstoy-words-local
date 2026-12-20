@@ -390,6 +390,19 @@ def export_textmap(fmt: str, request: Request, db: Session = Depends(get_session
     return _send(frames, fmt, f"textmap-{tm['text_id']}", _params(db, request) | {"Текст": tm["title"], "Отрезков": tm["segments"]})
 
 
+@router.post("/entity-mentions.xlsx")
+def export_entity_mentions(request: Request, names: list[str], db: Session = Depends(get_session)):
+    from app.services.entities import selected_mentions
+
+    data = selected_mentions(db, _selection(db, request).ids, set(names), limit=None)
+    if not data["sentences"]:
+        raise HTTPException(404, "Нет предложений для выгрузки.")
+    rows = [{"Источник": s["source"], "№ предложения": s["idx"], "Предложение": s["text"],
+             "Имена": ", ".join(s["names"]), "Упоминаний": len(s["marks"])} for s in data["sentences"]]
+    return _send({"Предложения": pd.DataFrame(rows)}, "xlsx", "entity-mentions",
+                 {"Выборка": _selection(db, request).describe(), "Предложений": len(rows), "Упоминаний": data["total"]})
+
+
 @router.get("/entities.{fmt}")
 def export_entities(fmt: str, request: Request, db: Session = Depends(get_session)):
     if fmt not in FORMATS:
@@ -639,7 +652,7 @@ def export_geo(fmt: str, request: Request, db: Session = Depends(get_session)):
         raise HTTPException(400)
     from app.services.geo import KIND_LABELS, country_names, place_map
 
-    g = place_map(db, _selection(db, request).ids, top=10_000)
+    g = place_map(db, _selection(db, request).ids, top=None, query=request.query_params.get("geo_q", "").strip())
     src = {"auto": "справочник", "manual": "вручную", "none": "не на карте", "missing": "не найдено"}
     df = pd.DataFrame([{"Место": p["name"], "Упоминаний": p["count"], "Текстов": p["texts"], "Широта": p["lat"], "Долгота": p["lon"],
                         "Вид": KIND_LABELS.get(p.get("kind") or "", p.get("kind") or ""),

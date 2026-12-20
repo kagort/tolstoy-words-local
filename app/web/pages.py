@@ -1235,6 +1235,9 @@ def _entities_context(db: Session, request: Request, dict_id: int, sel, full: bo
            "ETYPES": E.ETYPES, "ETYPE_ONE": E.ETYPE_ONE, "UNITS": E.UNITS, "ENT_FLAGS": E.FLAGS, "NOISE_SURE": E.NOISE_SURE,
            "NAME_MODES": NAME_MODES}
     if full:
+        from app.services.mention_splits import groups
+
+        ctx["mention_groups"] = groups(db, sel.ids)
         ctx["network"] = E.persons_network(db, sel.ids, unit) if ix["n_mentions"] else None
         ctx["ent_dict"] = E.entity_dictionary(db, sel.ids, dict_id, sel.words, cross, unit) if ix["n_mentions"] else None
     return ctx
@@ -1272,20 +1275,25 @@ async def entities_hide(request: Request, db: Session = Depends(get_session)):
 @router.post("/entities/etype")
 def entities_etype(request: Request, names: list[str] = Form([]), names_all: str = Form(""), etype: str = Form(""),
                    back: str = Form("/analysis?tab=entities"), db: Session = Depends(get_session)):
-    """Перенести отмеченные имена в другой класс (персона, место, организация)."""
-    from app.services.entities import ETYPE_ONE, set_etype
+    """Сменить класс имён из указателя или географии, либо скрыть ошибочное имя."""
+    from app.services.entities import ETYPE_ONE, set_etype, set_hidden
     from app.services.matching import flag_name_hits
 
     names = _names_from_form(names, names_all)
     if not names:
         flash(request, "Отметьте имена в указателе", "error")
+    elif etype and etype != "hide" and etype not in ETYPE_ONE:
+        flash(request, "Неизвестный класс имени", "error")
     else:
-        tids = set_etype(db, names, etype or None)
+        tids = set_hidden(db, names, True) if etype == "hide" else set_etype(db, names, etype or None)
         db.flush()
         if tids:
             flag_name_hits(db, text_ids=tids)
         db.commit()
-        flash(request, f"Класс «{ETYPE_ONE.get(etype, 'как определила модель')}»: имён {len(names)}", "success")
+        if etype == "hide":
+            flash(request, "Имя скрыто во всех текстах. Вернуть его можно в разделе «Имена» → «Скрытые».", "success")
+        else:
+            flash(request, f"Класс «{ETYPE_ONE.get(etype, 'как определила модель')}»: имён {len(names)}", "success")
     return redirect(back if back.startswith("/") else "/analysis?tab=entities")
 
 
@@ -1325,8 +1333,9 @@ def places_to_dictionary(request: Request, dict_name: str = Form(""), mode: str 
     from app.services.selection import from_params
     from urllib.parse import parse_qs, urlsplit
 
-    sel = from_params(db, parse_qs(urlsplit(back).query))
-    gm = place_map(db, sel.ids, top=5000)
+    params = parse_qs(urlsplit(back).query)
+    sel = from_params(db, params)
+    gm = place_map(db, sel.ids, top=None, query=params.get("geo_q", [""])[0].strip())
     points = gm["points"] + ([] if only_map else gm["unresolved"])
     try:
         d = DB.build_dictionary(db, dict_name, DB.place_groups(points, mode if mode in DB.PLACE_MODES else "place"),
@@ -1453,7 +1462,54 @@ def entity_mentions(request: Request, db: Session = Depends(get_session)):
     from app.services.selection import from_params
 
     sel = from_params(db, request.query_params)
-    return mentions(db, sel.ids, request.query_params.get("name", ""))
+    return mentions(db, sel.ids, request.query_params.get("name", ""),
+                    offset=max(0, _int(request.query_params.get("offset")) or 0))
+
+
+@router.post("/api/entities/mentions")
+def selected_entity_mentions(request: Request, names: list[str], db: Session = Depends(get_session)):
+    from app.services.entities import selected_mentions
+    from app.services.selection import from_params
+
+    sel = from_params(db, request.query_params)
+    return selected_mentions(db, sel.ids, set(names), offset=max(0, _int(request.query_params.get("offset")) or 0))
+
+
+def _edit_mentions(request, db, operation, *args):
+    from app.services.selection import from_params
+
+    if request.headers.get("X-Entity-Edit") != "1":
+        raise HTTPException(403, "Откройте контексты в приложении.")
+    try:
+        result = operation(db, from_params(db, request.query_params).ids, *args)
+        db.commit()
+        return result
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/api/entities/separate")
+def separate_mentions(request: Request, source: str = Form(...), name: str = Form(..., max_length=120),
+                      etype: str = Form(...), detail: str = Form("", max_length=80),
+                      selected: list[int] = Form(...), db: Session = Depends(get_session)):
+    from app.services.mention_splits import separate
+
+    return _edit_mentions(request, db, separate, source, name, detail, etype, selected)
+
+
+@router.post("/api/entities/undo-separation")
+def undo_separation(request: Request, key: str = Form(...), db: Session = Depends(get_session)):
+    from app.services.mention_splits import undo
+
+    return _edit_mentions(request, db, undo, key)
+
+
+@router.post("/api/entities/reconnect")
+def reconnect_mention(request: Request, anchor: int = Form(...), target: int = Form(...),
+                      db: Session = Depends(get_session)):
+    from app.services.mention_splits import reconnect
+
+    return _edit_mentions(request, db, reconnect, anchor, target)
 
 
 @router.get("/api/entities/cooccurrence")
@@ -1654,6 +1710,35 @@ def analysis(request: Request, db: Session = Depends(get_session)):
     return resp
 
 
+def _geo_context(db: Session, request: Request, sel) -> dict:
+    from app.services.custom_maps import pins
+    from app.services.dict_build import PLACE_MODES
+    from app.services.geo import EDIT_KINDS, KIND_LABELS, place_map
+    from app.web.custom_maps import context as map_context
+    from app.web.epochs import context as epoch_context
+
+    qp = request.query_params
+    pinned = pins(db, sel)
+    mode = qp.get("geo_mode") or ("custom" if any(pinned.values()) else "places")
+    if mode == "custom":
+        requested = qp.get("map_id") or (qp.get("last_map") if not any(pinned.values()) else None)
+        return dict(geo_mode=mode, **map_context(db, sel, requested, pinned))
+    mode = "countries" if mode == "countries" else "places"
+    highlight = mode == "places" and qp.get("geo_highlight") == "1"
+    geo = place_map(db, sel.ids, top=None, query=qp.get("geo_q", "").strip(), highlight=highlight)
+    # Ограничиваем только число тяжёлых форм правки, карта и итоги охватывают все результаты.
+    size = 300
+    tables = {}
+    for key in ("points", "unresolved"):
+        rows = geo[key]
+        pages = max(1, (len(rows) + size - 1) // size)
+        page = min(pages, max(1, _int(qp.get("geo_" + key)) or 1))
+        tables[key] = dict(rows=rows[(page-1)*size:page*size], page=page, pages=pages)
+    return dict(epochs=epoch_context(db, sel) if mode == "places" else None,
+                geo=geo, geo_tables=tables, geo_mode=mode, geo_highlight=highlight,
+                GEO_KINDS=KIND_LABELS, EDIT_KINDS=EDIT_KINDS, PLACE_MODES=PLACE_MODES)
+
+
 def _analysis_page(request: Request, db: Session):
     ctx = _analysis_context(db, request)
     qp = request.query_params
@@ -1677,12 +1762,9 @@ def _analysis_page(request: Request, db: Session):
     elif tab == "entities":
         ctx.update(_entities_context(db, request, dict_id, sel))
     elif tab == "geo":
-        from app.services.geo import EDIT_KINDS, KIND_LABELS, place_map
-
-        from app.services.dict_build import PLACE_MODES
-
-        ctx.update({"geo": place_map(db, sel.ids), "GEO_KINDS": KIND_LABELS, "EDIT_KINDS": EDIT_KINDS, "PLACE_MODES": PLACE_MODES,
-                    "geo_mode": "countries" if qp.get("geo_mode") == "countries" else "places"})
+        ctx.update(_geo_context(db, request, sel))
+        if request.headers.get("X-Geo-Results") == "1":
+            return render(request, "_geo.html", **ctx)
     elif tab == "semantic":
         ctx.update(_semantic_context(db, request, dict_id, sel, entry_id))
     elif tab == "topics":

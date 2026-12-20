@@ -21,8 +21,15 @@
 <div class="grid cols-2">
   <div class="panel"><h3 style="margin-top:0">Сеть персонажей</h3>
     {% if network and network.nodes %}<div id="chart-net" class="chart" style="min-height:520px"></div>
-    <p class="help">30 самых частых персон; линия — встречаются {{ UNITS[ent_unit] }} (не реже двух раз), толщина — сколько раз. Размер кружка — число упоминаний.
-      Щелчок по имени показывает упоминания.</p>
+    {% if not guest_mode %}
+    <div class="ent-network-actions">
+      <a href="#ent-panel" id="ent-network-count">В указателе отмечено: 0</a>
+      <button type="button" class="small secondary" id="ent-network-mentions" data-selected-mentions onclick="showSelectedMentions()" disabled>Упоминания</button>
+      <span id="ent-network-note" role="status"></span>
+    </div>
+    {% endif %}
+    <p class="help">На графике до 30 самых частых персон. Линия соединяет тех, кто встречается {{ UNITS[ent_unit] }} хотя бы дважды. Чем чаще встречаются вместе, тем толще линия. Размер кружка показывает число упоминаний.
+      {% if guest_mode %}Щелчок по имени показывает упоминания.{% else %}Щёлкните по узлу, чтобы отметить имя в указателе или снять отметку.{% endif %}</p>
     {% else %}<p class="muted">Персон в выборке нет.</p>{% endif %}</div>
   <div class="panel"><h3 style="margin-top:0">{{ ETYPES[ent_cross]|capitalize }} × слова словаря</h3>
     {% if ent_dict and ent_dict.names %}<div id="chart-entdict" class="chart" style="min-height:{{ 160 + 24 * ent_dict.names|length }}px"></div>
@@ -31,8 +38,39 @@
 </div>
 {% endif %}
 
-<div class="panel" id="marked-box" style="display:none"><h3 style="margin-top:0" id="marked-title"></h3><div id="marked"></div></div>
+<div class="panel" id="marked-box" style="display:none">
+  <div class="ent-name-actions">
+    <h3 style="margin:0" id="marked-title"></h3>
+    {% if not guest_mode and not workspace_guest %}
+    <button type="button" id="ent-export-mentions" class="small secondary" hidden>Скачать все предложения (XLSX)</button>
+    {% endif %}
+  </div>
+  <div id="marked"></div>
+</div>
 
+{% if mention_groups %}
+<details class="panel" id="mention-history">
+  <summary>Разделённые имена в выборке ({{ mention_groups|length }}){% if mention_groups|selectattr('pending')|list %} · Проверьте привязки{% endif %}</summary>
+  <p class="help">Отмена вернёт указанные упоминания к исходным именам только в текущей выборке.</p>
+  {% for group in mention_groups %}
+  <div class="example">
+    {{ group.source }} → <strong>{{ group.label }}</strong> · упоминаний {{ group.count }}
+    <button type="button" class="small secondary" data-key="{{ group.key }}" data-query="{{ selq }}" onclick="undoMentionSplit(this)">Отменить разделение</button>
+    <span role="status"></span>
+    {% for pending in group.pending %}
+    <p>После повторного извлечения нужна проверка. «{{ pending.title }}» — {{ pending.context }}</p>
+    {% for eid, idx, sid in pending.choices %}
+    <div>
+      {% if not guest_mode %}<a target="_blank" rel="noopener" href="/sentences/{{ sid }}">Предложение {{ idx }}</a>{% else %}Предложение {{ idx }}{% endif %}
+      <button type="button" class="small secondary" data-anchor="{{ pending.id }}" data-target="{{ eid }}" data-query="{{ selq }}" onclick="reconnectMention(this)">Выбрать это вхождение</button>
+      <span role="status"></span>
+    </div>
+    {% else %}<p class="help">Точного совпадения нет. Повторно проверьте распознавание в тексте.</p>{% endfor %}
+    {% endfor %}
+  </div>
+  {% endfor %}
+</details>
+{% endif %}
 <div class="panel" id="ent-panel">
   <h3 style="margin-top:0">Указатель имён</h3>
   <div class="fgrid ent-filter">
@@ -71,7 +109,8 @@ document.addEventListener('DOMContentLoaded', function () {
     hovertemplate: '%{customdata[0]}<br>упоминаний: %{customdata[1]}<br>связей (сумма): %{customdata[2]}<extra></extra>', showlegend: false });
   drawChart('chart-net', lines, { xaxis: { visible: false }, yaxis: { visible: false, scaleanchor: 'x' }, margin: { l: 10, r: 10, t: 10, b: 10 }, hovermode: 'closest' });
   const elN = document.getElementById('chart-net');
-  if (elN && elN.on) elN.on('plotly_click', ev => { const d = ev.points[0].customdata; if (d) showMarked(`{{ '/guest' if guest_mode else '' }}/api/entities/mentions?${selq}&name=${encodeURIComponent(d[0])}`, 'Упоминания: ' + d[0]); });
+  if (elN && elN.on) initEntityNetwork(elN, name => showMarked(
+    `{{ '/guest' if guest_mode else '' }}/api/entities/mentions?${selq}&name=${encodeURIComponent(name)}`, 'Упоминания: ' + name));
   {% endif %}
   {% if ent_dict and ent_dict.names %}
   const ed = {{ ent_dict|tojson }};

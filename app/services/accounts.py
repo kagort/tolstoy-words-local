@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
 from app.db import Base, SessionLocal, engine, workspace_database
-from app.models import Corpus, Dictionary, EntityAlias, Job, Place, StopList, TextDoc
+from app.models import Corpus, CustomMap, Dictionary, EntityAlias, Job, Place, StopList, TextDoc
 
 RETENTION = timedelta(days=3)
 ACCOUNT_ID = re.compile(r"[0-9a-f]{32}\Z")
@@ -131,6 +131,7 @@ def purge(db, now=None) -> None:
                     job.params = {**params, "text_ids": remaining}
                 else:
                     db.delete(job)
+    db.execute(delete(CustomMap).where(CustomMap.updated_at <= cutoff))
     db.execute(delete(Place).where(Place.updated_at <= cutoff))
     db.execute(text("DELETE FROM entity_overrides WHERE created_at <= :cutoff"), {"cutoff": cutoff})
     db.commit()

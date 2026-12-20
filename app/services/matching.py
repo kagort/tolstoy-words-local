@@ -14,6 +14,7 @@ from app.models import (
     PARSE_PRECISE,
     Dictionary,
     DictionaryEntry,
+    Entity,
     Hit,
     Job,
     SentenceRow,
@@ -50,6 +51,10 @@ def relation_row(hit_id: int, dictionary_id: int, entry_id: int, text_id: int, r
 
 def entry_token_filter(entry: DictionaryEntry, settings: dict):
     """Условие SQL на таблицу tokens для слова словаря."""
+    if entry.surface in settings.get("entity_entries", {}):
+        return select(Entity.id).where(
+            Entity.sentence_id == TokenRow.sentence_id, Entity.start_char == TokenRow.start_char,
+            Entity.norm == entry.surface).exists()
     conds = []
     if entry.match_mode == "forms":
         conds.append(TokenRow.form_norm.in_(sorted(word_forms(entry.lemma, entry.upos))))
@@ -126,7 +131,8 @@ def run_match(job_id: int | None, dictionary_id: int, entry_ids: list[int] | Non
             job.params = {**(job.params or {}), "manual": manual}
         s.execute(q)
         s.commit()
-        entry_data = [(e.id, e.surface, entry_token_filter(e, settings), e.phrase) for e in entries]
+        entry_data = [(e.id, e.surface, entry_token_filter(e, settings),
+                       None if e.surface in settings.get("entity_entries", {}) else e.phrase) for e in entries]
         # двухступенчатая обработка: слова словаря ищутся с запасом в предварительном разборе
         cand_forms, cand_lemmas = set(), set()
         for e in entries:
@@ -135,6 +141,12 @@ def run_match(job_id: int | None, dictionary_id: int, entry_ids: list[int] | Non
         from app.services.deepparse import candidate_sentence_ids
 
         candidates = candidate_sentence_ids(s, ready_texts, cand_forms, cand_lemmas) if entries else []
+
+        if bound := settings.get("entity_entries"):
+            candidates = sorted(set(candidates) | set(s.scalars(
+                select(Entity.sentence_id).join(SentenceRow, Entity.sentence_id == SentenceRow.id)
+                .where(Entity.norm.in_(bound.keys()), Entity.text_id.in_(ready_texts),
+                       SentenceRow.parse_level != PARSE_PRECISE))))
 
     total_hits = 0
     try:

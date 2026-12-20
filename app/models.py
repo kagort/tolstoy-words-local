@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     SmallInteger,
     String,
     Table,
@@ -291,6 +292,25 @@ class Entity(Base):
     norm: Mapped[str] = mapped_column(Text)  # начальная форма: «Андрею Болконскому» → «Андрей Болконский»
 
 
+class MentionSplit(Base):
+    """Устойчивая привязка к вхождению. entity_id меняется при повторном извлечении."""
+    __tablename__ = "mention_splits"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    group_id: Mapped[str] = mapped_column(String(32), index=True)
+    text_id: Mapped[int] = mapped_column(ForeignKey("texts.id", ondelete="CASCADE"), index=True)
+    entity_id: Mapped[int | None] = mapped_column(ForeignKey("entities.id", ondelete="SET NULL"), unique=True)
+    sentence_idx: Mapped[int] = mapped_column(Integer)
+    context: Mapped[str] = mapped_column(Text)
+    start_char: Mapped[int] = mapped_column(Integer)
+    end_char: Mapped[int] = mapped_column(Integer)
+    original: Mapped[str] = mapped_column(Text)
+    original_type: Mapped[str] = mapped_column(String(8))
+    source: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    label: Mapped[str] = mapped_column(Text, index=True)
+    etype: Mapped[str] = mapped_column(String(8))
+
+
 class EntityOverride(Base):
     """Ручная правка имени: другой класс, слияние с другим именем (варианты одного героя) или скрытие ошибки."""
 
@@ -312,6 +332,36 @@ class EntityAlias(Base):
     canonical: Mapped[str] = mapped_column(Text)
     text_id: Mapped[int | None] = mapped_column(ForeignKey("texts.id", ondelete="CASCADE"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CustomMap(Base):
+    """Изображение и разметка в схеме текущего пользователя."""
+
+    __tablename__ = "custom_maps"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    title: Mapped[str] = mapped_column(String(120))
+    mime: Mapped[str] = mapped_column(String(16))
+    image: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    points: Mapped[list] = mapped_column(JSONB, default=list)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class MapPin(Base):
+    __tablename__ = "map_pins"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    map_id: Mapped[str] = mapped_column(ForeignKey("custom_maps.id", ondelete="CASCADE"))
+    text_id: Mapped[int | None] = mapped_column(ForeignKey("texts.id", ondelete="CASCADE"), unique=True)
+    corpus_id: Mapped[int | None] = mapped_column(ForeignKey("corpora.id", ondelete="CASCADE"), unique=True)
+
+
+class EpochPin(Base):
+    __tablename__ = "epoch_pins"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    year: Mapped[int] = mapped_column(Integer)
+    layer: Mapped[int] = mapped_column(Integer)
+    text_id: Mapped[int | None] = mapped_column(ForeignKey("texts.id", ondelete="CASCADE"), unique=True)
+    corpus_id: Mapped[int | None] = mapped_column(ForeignKey("corpora.id", ondelete="CASCADE"), unique=True)
 
 
 class Place(Base):

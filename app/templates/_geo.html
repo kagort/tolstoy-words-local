@@ -1,19 +1,45 @@
 {# ============================================================== ГЕОГРАФИЯ #}
-{% if tab == 'geo' and geo %}
+{% if tab == 'geo' %}
+<div class="row" style="margin-bottom:12px">
+  <nav class="tabs-inline" aria-label="Вид карты">
+    {% for key, label in [('modern','Современная'), ('physical','Физическая'), ('history','Историческая')] %}
+    <a data-base="{{ key }}" href="{{ request.url.path }}{{ qs(request, geo_mode='places', geo_base=key, map_id=None) }}">{{ label }}</a> ·
+    {% endfor %}
+    {% if geo_mode == 'custom' %}<strong>Своя карта</strong>{% else %}
+    <a id="geo-custom" href="{{ request.url.path }}{{ qs(request, geo_mode='custom', geo_base=None, map_id=None) }}">Своя карта</a>
+    {% endif %}
+  </nav>
+</div>
+{% if geo_mode == 'custom' %}
+  {% include "_custom_map.html" %}
+{% else %}
 {% set back = request.url.path ~ '?' ~ request.url.query %}
+<div class="panel">
+  <div class="row" style="align-items:center">
+    <input id="geo-search" type="search" aria-label="Найти место" placeholder="Найти место…" value="{{ geo.query }}" maxlength="160" aria-describedby="geo-hint">
+    <button type="button" class="secondary small shrink" id="geo-clear">Очистить</button>
+    {% if geo_mode != 'countries' %}
+    <label class="check shrink"><input type="checkbox" id="geo-highlight" {{ 'checked' if geo_highlight }}> Подсветить найденные</label>
+    {% endif %}
+  </div>
+  <div id="geo-hint" class="help">По имени и вариантам названия во всей выборке. Моск* — начало, *бург — окончание, =Москва — точное совпадение.</div>
+  <div id="geo-status" role="status" class="small"></div>
+</div>
+<div id="geo-results">
 {% if geo.missing %}
 <div class="flash info">Для {{ geo.missing|length }} текстов выборки имена собственные ещё не извлечены — места из них на карте не появятся.
   {% if not guest_mode %}<form class="inline" method="post" action="/entities/extract">{% for t in geo.missing %}<input type="hidden" name="text_ids" value="{{ t }}">{% endfor %}
     <input type="hidden" name="back" value="{{ back }}"><button class="small" type="submit">Извлечь имена</button></form>{% endif %}</div>
 {% endif %}
 <div class="stat-tiles" style="margin-bottom:12px">
+  <div class="tile"><div class="tile-num">{{ geo.total }}</div><div class="tile-label">{{ "всего найдено" if geo.query else "всего мест" }}</div></div>
   <div class="tile"><div class="tile-num">{{ geo.points|length }}</div><div class="tile-label">мест на карте</div></div>
   <div class="tile"><div class="tile-num">{{ geo.to_check }}</div><div class="tile-label">стоит проверить</div></div>
   <div class="tile"><div class="tile-num">{{ geo.unresolved|length }}</div><div class="tile-label">без координат</div></div>
   <div class="tile"><div class="tile-num">{{ geo.n_mentions }}</div><div class="tile-label">упоминаний мест на карте</div></div>
 </div>
 <div class="row" style="margin-bottom:8px">
-  <div class="shrink tabs-inline">Показать: {% if geo_mode == 'countries' %}<a href="{{ request.url.path }}{{ qs(request, geo_mode=None) }}">места</a> · <strong>страны</strong>{% else %}<strong>места</strong> · <a href="{{ request.url.path }}{{ qs(request, geo_mode='countries') }}">страны</a>{% endif %}</div>
+  <div class="shrink tabs-inline">Показать: {% if geo_mode == 'countries' %}<a href="{{ request.url.path }}{{ qs(request, geo_mode='places') }}">места</a> · <strong>страны</strong>{% else %}<strong>места</strong> · <a href="{{ request.url.path }}{{ qs(request, geo_mode='countries') }}">страны</a>{% endif %}</div>
   <div class="spacer"></div>
   {% if not guest_mode %}<details class="shrink inline-details ent-dict right"><summary class="btn small secondary">{{ icon('book') }}Словарь из мест</summary>
     <form method="post" action="/places/to-dictionary" class="ent-dict-form">
@@ -21,7 +47,7 @@
       <label>Название словаря</label><input type="text" name="dict_name" placeholder="например: География «Казаков»" required>
       <label>Категория записи</label><select name="mode">{% for k, v in PLACE_MODES.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
       <label class="check"><input type="checkbox" name="only_map" value="1" checked> только места с координатами</label>
-      <p class="help">Все места выборки ({{ geo.points|length }} на карте{% if geo.unresolved %}, {{ geo.unresolved|length }} без координат{% endif %}) и их варианты станут записями; многословные названия — словосочетаниями.
+      <p class="help">{{ "Найденные места" if geo.query else "Все места выборки" }} ({{ geo.points|length }} на карте{% if geo.unresolved %}, {{ geo.unresolved|length }} без координат{% endif %}) и их варианты станут записями; многословные названия — словосочетаниями.
         «Место»: названия одной точки (Петроград и Санкт-Петербург) — в одной категории.</p>
       <button type="submit">Создать словарь</button>
     </form></details>{% endif %}
@@ -37,12 +63,67 @@
       {% for k, v in [('world', 'весь мир'), ('europe', 'Европа'), ('asia', 'Азия'), ('africa', 'Африка'), ('north america', 'Северная Америка'), ('south america', 'Южная Америка')] %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
   </div>
   {% if geo.points %}<div id="chart-geo" class="chart" style="min-height:560px"></div>
+  {% if geo_mode == 'places' %}
+  <div id="geo-relief" hidden>
+    <div id="relief-map" aria-label="Физическая карта мест"></div>
+    <div class="row relief-options">
+      <label>Границы
+        <select id="relief-borders">
+          <option value="none">Без границ</option>
+          <option value="modern">Современные</option>
+          <option value="history">Исторические</option>
+        </select>
+      </label>
+      <label id="relief-regions-option" class="check" hidden><input type="checkbox" id="relief-regions"> Названия территорий</label>
+      <label>Насыщенность <input type="range" id="relief-color" min="0" max="150" value="100"></label>
+      <label class="check"><input type="checkbox" id="relief-rivers" checked> Реки</label>
+      <label class="check"><input type="checkbox" id="relief-labels" checked> Названия мест</label>
+      {% if geo.route|length > 1 %}<label class="check"><input type="checkbox" id="relief-route"> Маршрут</label>{% endif %}
+      <button type="button" class="secondary small shrink" id="relief-fit">Все точки</button>
+    </div>
+    <div id="relief-error" role="status"></div>
+  </div>
+  <div id="geo-history" hidden>
+    <div class="row" style="align-items:center;flex-wrap:wrap">
+      <label for="geo-year">Год</label>
+      <input id="geo-year" type="number" min="1" max="2026" required style="max-width:7em">
+      <select id="geo-era" aria-label="Эра" style="max-width:9em">
+        <option value="1">н. э.</option><option value="-1">до н. э.</option>
+      </select>
+      <input id="geo-timeline" type="range" min="0" max="{{ epochs.years|length - 1 }}" aria-label="Смена эпохи" style="flex:1;min-width:12em">
+    </div>
+    <strong id="geo-date" aria-live="polite"></strong>
+    <div class="help" id="geo-era-source">
+      Границы государств и культурных областей приблизительны. Названия видны при наведении.
+      <a href="/static/history/README.txt" target="_blank" rel="noopener">Historical Basemaps, André Ourednik</a>.
+    </div>
+  </div>
+  <div class="help" id="geo-natural">Natural Earth</div>
+  <div id="geo-pins" class="small"></div>
+  <div id="geo-era-status" role="status" class="help"></div>
+  {% endif %}
+  {% elif geo.query and not geo.total %}<p class="muted">Ничего не найдено</p>
+  {% elif geo.query %}<p class="muted">Найденные места не имеют координат</p>
   {% else %}<p class="muted">В выборке нет мест с координатами.</p>{% endif %}
 </div>
 <div class="panel" id="marked-box" style="display:none"><h3 style="margin-top:0" id="marked-title"></h3><div id="marked"></div></div>
 
 {% macro place_form(p) %}
 <details><summary class="small">править</summary>
+  <form method="post" action="/entities/etype" class="small" style="margin-top:4px">
+    <input type="hidden" name="names" value="{{ p.name }}">
+    <input type="hidden" name="back" value="{{ back }}">
+    <label>Класс имени
+      <select name="etype">
+        <option value="LOC" selected>Место</option>
+        <option value="PER">Персона</option>
+        <option value="ORG">Организация и прочее</option>
+        <option value="hide">Не имя — скрыть</option>
+      </select>
+    </label>
+    <p class="help">Правка действует во всех текстах. Вернуть имя можно на вкладке «Имена».</p>
+    <button class="small" type="submit">Применить к имени</button>
+  </form>
   <form method="post" action="/places" class="small" style="margin-top:4px">
     <input type="hidden" name="name" value="{{ p.name }}"><input type="hidden" name="back" value="{{ back }}">
     <label>Вид объекта (справочник подберёт подходящий вариант: «Монблан» — гора, а не город)</label>
@@ -66,74 +147,50 @@
       <td class="small">{% for pl in c.places[:12] %}{{ pl.name }} ({{ pl.count }}){% if not loop.last %}, {% endif %}{% endfor %}{% if c.places|length > 12 %} … и ещё {{ c.places|length - 12 }}{% endif %}</td></tr>{% endfor %}
   </table></div>
 {% endif %}
+{% macro pager(key) %}
+  {% if geo_tables and geo_tables[key].pages > 1 %}
+  {% set t = geo_tables[key] %}
+  <div class="row small">
+    {% if t.page > 1 %}<button type="button" class="small secondary" data-table="{{ key }}" data-page="{{ t.page - 1 }}">Назад</button>{% endif %}
+    <span>Страница {{ t.page }} из {{ t.pages }}</span>
+    {% if t.page < t.pages %}<button type="button" class="small secondary" data-table="{{ key }}" data-page="{{ t.page + 1 }}">Далее</button>{% endif %}
+  </div>
+  {% endif %}
+{% endmacro %}
+
 <div class="grid cols-2">
-  <div class="panel table-scroll"><h3 style="margin-top:0">Места на карте</h3>
+  <div class="panel table-scroll"><h3 style="margin-top:0" id="geo-points">Места на карте</h3>{{ pager("points") }}
     <table><tr><th>Место</th><th class="num">Упоминаний</th><th>Что нашлось</th><th></th></tr>
-      {% for p in geo.points %}<tr><td><strong>{{ p.name }}</strong></td><td class="num">{{ p.count }}</td>
+      {% for p in (geo_tables.points.rows if geo_tables else geo.points) %}
+      <tr data-place="{{ p.name }}"><td><button type="button" class="link-btn geo-name" title="Открыть упоминания">{{ p.name }}</button>
+        {% if geo_mode != "countries" %}<br><button type="button" class="link geo-focus">Показать на карте</button>{% endif %}</td><td class="num">{{ p.count }}</td>
         <td class="small">{{ p.label }}{% if p.source == 'manual' %} <span class="badge" title="поставлено вручную">✎</span>{% elif p.ambiguous %} <span class="badge warn" title="в справочнике несколько мест с таким названием — проверьте">?</span>{% elif p.doubtful %} <span class="badge warn" title="совпало с небольшим населённым пунктом — возможно, это выдуманное место или не место вовсе">проверить</span>{% endif %}</td>
         <td>{% if not guest_mode %}{{ place_form(p) }}{% endif %}</td></tr>{% endfor %}
     </table></div>
-  <div class="panel table-scroll"><h3 style="margin-top:0">Без координат</h3>
+  <div class="panel table-scroll"><h3 style="margin-top:0" id="geo-unresolved">Без координат</h3>{{ pager("unresolved") }}
     {% if geo.unresolved %}<table><tr><th>Место</th><th class="num">Упоминаний</th><th>Почему</th><th></th></tr>
-      {% for p in geo.unresolved %}<tr><td><strong>{{ p.name }}</strong></td><td class="num">{{ p.count }}</td><td class="small muted">{{ p.label }}</td>
+      {% for p in (geo_tables.unresolved.rows if geo_tables else geo.unresolved) %}
+      <tr data-place="{{ p.name }}"><td><button type="button" class="link-btn geo-name" title="Открыть упоминания">{{ p.name }}</button></td><td class="num">{{ p.count }}</td><td class="small muted">{{ p.label }}</td>
         <td>{% if not guest_mode %}{{ place_form(p) }}{% endif %}</td></tr>{% endfor %}
     </table>
-    <p class="help">Чаще всего это выдуманные места, ошибки распознавания (фамилия вместо города) или редкие названия. Ошибочные имена
-      удобнее скрыть или переклассифицировать на вкладке «Имена» — тогда они исчезнут и отсюда.</p>
-    {% else %}<p class="muted">Все места выборки нашлись в справочнике.</p>{% endif %}
+    <p class="help">Если за место принята фамилия или другое название, нажмите «править» и измените класс имени.</p>
+    {% elif geo.points %}<p class="muted">Все показанные места имеют координаты.</p>{% endif %}
   </div>
 </div>
 <p class="help">Справочник мест: GeoNames (CC BY 4.0, geonames.org) — города больше 1000 жителей и страны с русскими названиями; реки, горы, моря,
   регионы и исторические названия — в файле <code>app/data/places_extra_ru.tsv</code> (его можно дополнять). Интернет не нужен.</p>
 
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-  {% if geo.points %}
-  const geo = {{ geo|tojson }}, selq = {{ sel.query(False)|tojson }};
-  const maxC = Math.max(...geo.points.map(p => p.count));
-  const mode = {{ geo_mode|tojson }};
-  const traces = [];
-  if (mode === 'countries') {
-    const cs = geo.countries.filter(c => c.iso3);
-    traces.push({ type: 'choropleth', locationmode: 'ISO-3', locations: cs.map(c => c.iso3), z: cs.map(c => Math.log10(1 + c.total)),
-      customdata: cs.map(c => [c.name, c.total, c.self, c.places.slice(0, 6).map(p => `${p.name} (${p.count})`).join(', ')]),
-      colorscale: 'Blues', reversescale: true, marker: { line: { color: cssVar('--panel'), width: 0.5 } },
-      colorbar: { title: 'упоминаний', tickvals: [0, 1, 2, 3, 4], ticktext: ['0', '10', '100', '1000', '10000'], len: 0.6 },
-      hovertemplate: '<b>%{customdata[0]}</b><br>всего: %{customdata[1]} (сама страна: %{customdata[2]})<br>%{customdata[3]}<extra></extra>' });
-  } else {
-    if (geo.route.length > 1) {
-      traces.push({ type: 'scattergeo', mode: 'lines', lat: geo.route.map(p => p.lat), lon: geo.route.map(p => p.lon),
-        line: { width: 1.5, color: cssVar('--muted') }, opacity: 0.6, hoverinfo: 'skip', name: 'маршрут (порядок упоминаний)',
-        visible: geo.route.length > 12 ? 'legendonly' : true });  // на длинном тексте линии путаются — включаются щелчком по легенде
-    }
-    // по виду объекта — отдельный цвет и пункт легенды (города, страны, реки, горы…)
-    const kinds = {{ GEO_KINDS|tojson }};
-    const palette = window.QV2  // новый интерфейс — цвета из токенов
-      ? { city: cssVar('--cat-1'), country: cssVar('--cat-5'), region: cssVar('--cat-4'), river: cssVar('--cat-6'), sea: cssVar('--cat-6'),
-          lake: cssVar('--cat-6'), mountain: cssVar('--cat-2'), feature: cssVar('--inactive') }
-      : { city: cssVar('--accent'), country: '#7c3aed', region: '#0f766e', river: '#0284c7', sea: '#0369a1', lake: '#0369a1',
-          mountain: '#b45309', feature: '#6b7280' };
-    const top = new Set(geo.points.slice(0, 25).map(p => p.name));
-    [...new Set(geo.points.map(p => p.kind || 'city'))].forEach(k => {
-      const pts = geo.points.filter(p => (p.kind || 'city') === k);
-      traces.push({ type: 'scattergeo', mode: 'markers+text', name: kinds[k] || k, lat: pts.map(p => p.lat), lon: pts.map(p => p.lon),
-        text: pts.map(p => top.has(p.name) ? p.name : ''), textposition: 'top center', textfont: { size: 11 },
-        customdata: pts.map(p => [p.name, p.count, p.label]),
-        marker: { size: pts.map(p => 6 + 28 * Math.sqrt(p.count / maxC)), color: palette[k] || cssVar('--accent'), opacity: 0.75,
-          line: { width: 1, color: cssVar('--panel') } },
-        hovertemplate: '<b>%{customdata[0]}</b><br>упоминаний: %{customdata[1]}<br>%{customdata[2]}<extra></extra>' });
-    });
-  }
-  const geoLayout = scope => ({ geo: { scope, resolution: 110, showcountries: true, countrycolor: cssVar('--border'), showland: true,
-    landcolor: cssVar('--accent-soft'), showocean: true, oceancolor: cssVar('--panel'), showlakes: false, coastlinecolor: cssVar('--border'),
-    projection: { type: scope === 'world' ? 'natural earth' : 'mercator' }, bgcolor: 'rgba(0,0,0,0)' },
-    margin: { l: 0, r: 0, t: 0, b: 0 }, height: 560, legend: { orientation: 'h', x: 0, y: 1.02 } });
-  drawChart('chart-geo', traces, geoLayout('world'));
-  const el = document.getElementById('chart-geo');
-  document.getElementById('geo-scope').addEventListener('change', e => Plotly.relayout(el, { 'geo.scope': e.target.value,
-    'geo.projection.type': e.target.value === 'world' ? 'natural earth' : 'mercator' }));
-  if (el && el.on) el.on('plotly_click', ev => { const d = ev.points[0].customdata; if (d && mode !== 'countries') showMarked(`{{ '/guest' if guest_mode else '' }}/api/entities/mentions?${selq}&name=${encodeURIComponent(d[0])}`, 'Упоминания: ' + d[0]); });
-  {% endif %}
-});
-</script>
+<script type="application/json" id="geo-data">{{ {
+  "geo": geo, "epochs": epochs, "mode": geo_mode, "kindsData": GEO_KINDS,
+  "mentions": ("/guest" if guest_mode else "") ~ "/api/entities/mentions?" ~ sel.query(False)
+}|tojson }}</script>
+</div>
+{% if geo_mode == 'places' %}
+<link rel="stylesheet" href="/static/leaflet/leaflet.css">
+<link rel="stylesheet" href="/static/relief.css?v={{ file_version('relief.css') }}">
+<script defer src="/static/leaflet/leaflet.js"></script>
+<script defer src="/static/relief.js?v={{ file_version('relief.js') }}"></script>
+{% endif %}
+<script defer src="/static/geo.js?v={{ file_version('geo.js') }}"></script>
+{% endif %}
 {% endif %}
