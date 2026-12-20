@@ -50,6 +50,28 @@ def verify(db, tid, expected):
     return items
 
 
+def prepare_browser_case(sid):
+    """Seed only the fresh guest workspace opened by the Edge check."""
+    if "@guest-db:5432/guest_temp" not in settings.guest_database_url or "@db:5432/guest_preview" not in settings.sqlalchemy_url:
+        raise RuntimeError("Expected isolated guest preview")
+    with guests.lease(sid), guests.database(sid):
+        with SessionLocal() as db:
+            if db.scalar(select(TextDoc.id).limit(1)) is not None:
+                raise RuntimeError("Expected empty workspace")
+        tid = fixture()
+        tagger = SimpleNamespace(map=lambda texts: [SimpleNamespace(spans=spans(t)) for t in texts])
+        with patch.object(entities, "ner_tagger", return_value=tagger), patch.object(entities, "normalize", return_value=NAME):
+            entities.run_ner(None, tid)
+            with SessionLocal.begin() as db:
+                row = db.scalar(select(SentenceRow).where(SentenceRow.idx == 0))
+                eid = db.scalar(select(Entity.id).where(Entity.sentence_id == row.id).order_by(Entity.start_char.desc()))
+                splits.separate(db, [tid], NAME, NAME, "город", "LOC", [eid])
+                row.idx = 56
+                db.add(SentenceRow(text_id=tid, idx=57, paragraph_idx=1, text=row.text, n_words=2,
+                                   tree_depth=1, n_clauses=1, sent_type="simple"))
+            entities.run_ner(None, tid)
+
+
 def run():
     tid = fixture()
     tagger = SimpleNamespace(map=lambda texts: [SimpleNamespace(spans=spans(t)) for t in texts])
