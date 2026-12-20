@@ -467,10 +467,14 @@ function showSelectedMentions() {
     .catch(() => toast('Не удалось загрузить упоминания.'));
 }
 
-async function downloadMentions(button, url, options) {
+function mentionRequest(names) {
+  return {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(names)};
+}
+
+async function downloadMentions(button, url, names) {
   button.disabled = true;
   try {
-    const response = await fetch('/export/entity-mentions.xlsx' + new URL(url, location.href).search, options);
+    const response = await fetch('/export/entity-mentions.xlsx' + new URL(url, location.href).search, mentionRequest(names));
     if (!response.ok) throw Error();
     const link = document.createElement('a');
     link.href = URL.createObjectURL(await response.blob());
@@ -487,7 +491,7 @@ async function downloadMentions(button, url, options) {
 let markedRequest = 0;
 async function showMarked(url, title, names = null) {
   const request = ++markedRequest;
-  const options = names ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(names)} : undefined;
+  const options = names ? mentionRequest(names) : undefined;
   const res = await fetch(url, options);
   if (!res.ok) return toast('Не удалось загрузить контексты.');
   const data = await res.json();
@@ -496,8 +500,10 @@ async function showMarked(url, title, names = null) {
   if (!box) return;
   const download = document.getElementById('ent-export-mentions');
   if (download) {
-    download.hidden = !names || !data.sentence_count;
-    download.onclick = download.hidden ? null : () => downloadMentions(download, url, options);
+    // A row opens one canonical name via GET, independently of the checked nodes.
+    const exportNames = names ?? (data.name ? [data.name] : []);
+    download.hidden = !exportNames.length || !data.sentence_count;
+    download.onclick = download.hidden ? null : () => downloadMentions(download, url, exportNames);
   }
   box.innerHTML = '';
   const list = data.sentences || [];
@@ -622,10 +628,13 @@ async function entRefresh() {
 function initEntityIndex() {
   entCount();
   document.getElementById('ent-index')?.addEventListener('keydown', event => {
-    if (event.target.id === 'ent-dict-name' && event.key === 'Enter' && !event.isComposing) {
-      event.preventDefault();
-      document.getElementById('ent-create-dict').click();
-    }
+    if (event.key !== 'Enter' || event.isComposing) return;
+    // The first submit button in the shared form changes the entity class.
+    const field = event.target;
+    if (field.id !== 'ent-dict-name' && field.id !== 'merge-canonical') return;
+    event.preventDefault();
+    field.form.querySelector(field.id === 'merge-canonical'
+      ? 'button[formaction="/entities/merge"]' : '#ent-create-dict').click();
   });
   document.querySelectorAll('[data-ent-live]').forEach(el => {
     const ev = el.type === 'search' ? 'input' : 'change';
@@ -727,6 +736,15 @@ function entCount() {
   el.textContent = `отмечено: ${count}` + note;
   const submit = document.getElementById('ent-create-dict');
   if (submit) submit.textContent = `Создать словарь · имён: ${count}`;
+}
+function entPrepareMerge() {
+  const names = entChecked();
+  const target = document.getElementById('merge-canonical').value.trim();
+  if (!names.length || (names.length === 1 && (!target || target === names[0]))) {
+    toast('Отметьте хотя бы два имени или отметьте одно и впишите другое имя персонажа.');
+    return false;
+  }
+  return true;
 }
 function entPrepare() {
   if (!entChecked().length) { toast('Отметьте имена в указателе'); return false; }

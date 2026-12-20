@@ -187,10 +187,10 @@ def resolve(norm_name: str, etype: str, ovr: dict, text_id: int | None = None) -
     """(каноническое имя, класс, скрыто) с учётом правок. Слияния прослеживаются по цепочке; слияние «только в этом
     тексте» (entity_aliases.text_id) важнее общего — одноимённые герои разных романов не сливаются."""
     o_map, glob, per_text = ovr["ovr"], ovr["glob"], ovr["text"]
-    seen = set()
+    seen = {}
     name, typ, hidden = norm_name, etype, False
     while name not in seen:
-        seen.add(name)
+        seen[name] = len(seen)
         o = o_map.get(name)
         if o is not None:
             hidden = hidden or o.hidden
@@ -199,6 +199,15 @@ def resolve(norm_name: str, etype: str, ovr: dict, text_id: int | None = None) -
         if not nxt or nxt == name:
             break
         name = nxt
+    else:
+        # Обратная правка может замкнуть цепочку. Для всех точек входа
+        # выбираем одну цель, отдавая приоритет связи именно в этом тексте.
+        cycle = list(seen)[seen[name]:]
+        local = [per_text[text_id, n] for n in cycle if (text_id, n) in per_text]
+        common = [glob[n] for n in cycle if n in glob]
+        name = min(local or common or cycle)
+        if name in o_map:
+            typ = o_map[name].etype or typ
     return name, typ, hidden
 
 
@@ -258,8 +267,10 @@ def entity_index(session: Session, text_ids: list[int], etype: str | None = None
     for a in agg.values():
         typ = a["types"].most_common(1)[0][0]
         by_type[typ] += 1
-        variants = [v for v, _ in a["variants"].most_common(12) if v != a["name"]]
+        variants = [v for v, _ in a["variants"].most_common(13) if v != a["name"]][:12]
         it = {"name": a["name"], "etype": typ, "label": ETYPE_ONE.get(typ, typ), "count": a["count"], "texts": len(a["tids"]),
+              "variant_counts": dict(a["variants"]),
+              "other_mentions": a["count"] - a["variants"][a["name"]] - sum(a["variants"][v] for v in variants),
               "variants": variants, "all_variants": [v for v in a["variants"] if v != a["name"]], "first": a["first"],
               "edited": a["name"] in edited or any(v in edited for v in a["variants"])}
         if need_feats:
@@ -496,15 +507,31 @@ def _sentences(session: Session, sids: list[int], marks: dict) -> list[dict]:
 
 def set_override(session: Session, norm_name: str, etype: str | None = None, canonical: str | None = None,
                  hidden: bool = False) -> None:
+    target = (canonical or "").strip()
+    if target and target != norm_name and resolve(target, "", overrides(session))[0] == norm_name:
+        _clear_global_target(session, target)
     o = session.get(EntityOverride, norm_name) or EntityOverride(norm=norm_name)
     o.etype = etype if etype in ETYPES else None
-    o.canonical = (canonical or "").strip() or None
+    o.canonical = target or None
     o.hidden = hidden
     if not (o.etype or o.canonical or o.hidden):
         if session.get(EntityOverride, norm_name):
             session.delete(o)
         return
     session.add(o)
+
+
+def _clear_global_target(session: Session, target: str) -> None:
+    """Снять прежнюю общую привязку, сохранив класс и видимость имени."""
+    from app.models import EntityAlias
+
+    for a in session.scalars(select(EntityAlias).where(EntityAlias.norm == target, EntityAlias.text_id.is_(None))):
+        session.delete(a)
+    o = session.get(EntityOverride, target)
+    if o and o.canonical:
+        o.canonical = None
+        if not (o.etype or o.hidden):
+            session.delete(o)
 
 
 def merge_names(session: Session, names: list[str], canonical: str, text_id: int | None = None) -> int:
@@ -527,8 +554,10 @@ def merge_names(session: Session, names: list[str], canonical: str, text_id: int
             a.canonical = canonical
         n += 1
     # если сам персонаж раньше был вариантом другого имени в этой области — убираем цикл
-    for a in session.scalars(select(EntityAlias).where(EntityAlias.norm == canonical)):
-        if a.text_id == text_id:
+    if text_id is None:
+        _clear_global_target(session, canonical)
+    else:
+        for a in session.scalars(select(EntityAlias).where(EntityAlias.norm == canonical, EntityAlias.text_id == text_id)):
             session.delete(a)
     return n
 

@@ -111,6 +111,51 @@ await withEdge(async ({send, navigate, evaluate, until, errors}) => {
       await until("location.pathname.startsWith('/dictionaries/') && document.readyState === 'complete'", mode);
     }
     fixture(excluded);
+    await send('Page.navigate', {url: 'http://127.0.0.1:8001/analysis?tab=entities'});
+    await until("document.readyState === 'complete' && !!document.querySelector('#merge-canonical')", 'Merge form');
+    await evaluate(`document.querySelector('tr[data-name="Имя0"] .merge-check').click();
+      document.querySelector('button[formaction="/entities/merge"]').click()`);
+    await until("document.querySelector('#toast')?.textContent.includes('два имени')", 'Invalid merge warning');
+    assert.deepEqual(await evaluate('entChecked()'), ['Имя0']);
+    await evaluate(`document.querySelector('tr[data-name="Имя1"] .merge-check').click();
+      document.getElementById('merge-canonical').value = 'Имя0';
+      document.querySelector('#bulk-form [name=scope]').value = 'all';
+      document.getElementById('merge-canonical').focus()`);
+    await send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r'});
+    await send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13});
+    await until(`document.querySelector('tr[data-name="Имя0"]')?.cells[3].innerText === '5' &&
+      document.querySelector('#chart-net')?.data?.at(-1).customdata.some(d => d[0] === 'Имя0' && d[1] === 5)`,
+      'Merge via Enter sums 3 + 2 mentions in both views');
+    assert.deepEqual(await evaluate('entChecked()'), []);
+    assert.ok(await evaluate("!entAllNames().includes('Имя1')"));
+    assert.match(await evaluate(`document.querySelector('tr[data-name="Имя0"]').cells[5].innerText`),
+      /Имя0 \(3\)\s*\+\s*Имя1 \(2\)/);
+    await evaluate(`document.querySelector('tr[data-name="Имя0"] .merge-check').click();
+      document.getElementById('merge-canonical').value = 'Имя1';
+      document.querySelector('#bulk-form [name=scope]').selectedIndex = 1;
+      document.querySelector('button[formaction="/entities/merge"]').click()`);
+    await until(`document.querySelector('tr[data-name="Имя1"]')?.cells[3].innerText === '5' &&
+      document.querySelector('#chart-net')?.data?.at(-1).customdata.some(d => d[0] === 'Имя1' && d[1] === 5)`,
+      'Local reversal of a global merge keeps all five mentions');
+    assert.ok(await evaluate("!entAllNames().includes('Имя0')"));
+    assert.equal(await evaluate("document.getElementById('ent-network-count').textContent"), 'В указателе отмечено: 0');
+    // Guest fixtures omit the account-only button. Stub the control and capture the request locally.
+    await evaluate(`document.querySelector('#marked-title').insertAdjacentHTML('afterend',
+      '<button type="button" id="ent-export-mentions" hidden></button>');
+      document.querySelector('tr[data-name="Имя1"] a[data-name]').click()`);
+    await until(`!document.querySelector('#ent-export-mentions').hidden &&
+      document.querySelectorAll('#marked mark').length === 5`, 'Merged row enables export without node selection');
+    assert.deepEqual(await evaluate(`(async () => {
+      const original = window.fetch;
+      let request;
+      window.fetch = async (url, options) => {
+        request = [new URL(url, location.href).pathname, options.method, JSON.parse(options.body)];
+        return {ok: false};
+      };
+      try { await document.querySelector('#ent-export-mentions').onclick(); }
+      finally { window.fetch = original; }
+      return request;
+    })()`), ['/export/entity-mentions.xlsx', 'POST', ['Имя1']]);
     assert.deepEqual(errors, []);
   } finally {
     await evaluate(`window.confirm = () => true; document.querySelector('form[action="/logout"]').requestSubmit()`);

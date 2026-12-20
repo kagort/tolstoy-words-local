@@ -32,7 +32,7 @@
       <select name="scope" aria-label="где"><option value="all">во всех текстах</option>
         {% for t in ent_texts[:200] %}<option value="{{ t.id }}" {{ 'selected' if ent_texts|length == 1 }}>только в «{{ t.title|truncate(40) }}»</option>{% endfor %}</select></span>
     <div class="ent-name-actions">
-      <button type="submit" class="secondary" formaction="/entities/merge" onclick="return entPrepare()">Объединить</button>
+      <button type="submit" class="secondary" formaction="/entities/merge" onclick="return entPrepareMerge()">Объединить</button>
       <details class="inline-details ent-dict"><summary class="btn">{{ icon('book') }}Словарь из отмеченных</summary>
         <div class="ent-dict-form">
           <label for="ent-dict-name">Название словаря</label><input id="ent-dict-name" type="text" name="dict_name" placeholder="например: Персонажи «Войны и мира»">
@@ -59,10 +59,13 @@
     {% if 'noise' in ent_flags %}
     <td class="num">{{ '%.2f'|format(e.noise) }}</td><td class="small muted">{{ e.reasons|join('; ') }}</td>
     {% else %}
-    <td class="small muted">{% for v in e.variants %}<span class="nowrap">{{ v }}{% if not guest_mode %}<form class="inline" method="post" action="/entities/split">
+    <td class="small muted">
+      {% if e.variants and e.name in e.variant_counts %}<span class="nowrap">{{ e.name }} ({{ e.variant_counts[e.name] }})</span> + {% endif %}
+      {% for v in e.variants %}<span class="nowrap">{{ v }} ({{ e.variant_counts[v] }}){% if not guest_mode %}<form class="inline" method="post" action="/entities/split">
         <input type="hidden" name="variant" value="{{ v }}"><input type="hidden" name="back" value="{{ back }}">
         {% for t in sel.ids %}<input type="hidden" name="text_ids" value="{{ t }}">{% endfor %}
-        <button class="link small" type="submit" title="отделить вариант от персонажа">✕</button></form>{% endif %}</span>{% if not loop.last %}, {% endif %}{% endfor %}</td>
+        <button class="link small" type="submit" title="отделить вариант от персонажа">✕</button></form>{% endif %}</span>{% if not loop.last %} + {% endif %}{% endfor %}
+      {% if e.other_mentions %} + остальные ({{ e.other_mentions }}){% endif %}</td>
     {% endif %}
     <td class="small nowrap"><a href="#" data-name="{{ e.name }}" data-query="{{ selq }}"
       onclick="showMarked('{{ '/guest' if guest_mode else '' }}/api/entities/mentions?' + this.dataset.query + '&amp;name=' + encodeURIComponent(this.dataset.name), 'Упоминания: ' + this.dataset.name); return false;">упоминания</a></td>
