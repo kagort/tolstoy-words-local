@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     LargeBinary,
@@ -345,6 +346,21 @@ class CustomMap(Base):
     points: Mapped[list] = mapped_column(JSONB, default=list)
     revision: Mapped[int] = mapped_column(Integer, default=1)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ManualRule(Base):
+    """Removing a text or its corpus membership drops the associated corrections."""
+    __tablename__ = "manual_rules"
+    __table_args__ = (ForeignKeyConstraint(
+        ["corpus_id", "text_id"], ["corpus_texts.corpus_id", "corpus_texts.text_id"], ondelete="CASCADE"),)
+
+    text_id: Mapped[int] = mapped_column(ForeignKey("texts.id", ondelete="CASCADE"), primary_key=True)
+    scope: Mapped[str] = mapped_column(String(32), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)
+    norm: Mapped[str] = mapped_column(Text, primary_key=True)
+    corpus_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    map_id: Mapped[str | None] = mapped_column(ForeignKey("custom_maps.id", ondelete="CASCADE"), index=True)
+    value: Mapped[dict] = mapped_column(JSONB)
 
 
 class MapPin(Base):

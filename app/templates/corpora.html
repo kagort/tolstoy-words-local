@@ -2,6 +2,7 @@
 {% block title %}Корпуса{% endblock %}
 {% block content %}
 <h1>Корпуса</h1>
+{% if not workspace_guest and not guest_mode %}<p><a class="btn secondary" href="/settings-archive">Архив правок и словарей</a></p>{% endif %}
 <p class="help">Корпус — именованный набор текстов. Один текст может входить в несколько корпусов. Анализ и сравнение выполняются по корпусам.</p>
 <div class="grid cols-2">
   <div class="panel">

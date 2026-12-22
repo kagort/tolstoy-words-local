@@ -378,7 +378,7 @@ def _names(session: Session, dictionary_id: int, ids: list[int], found, cat_of: 
     if loc["names"] and has_cats:
         from app.services.geo import resolve_all
 
-        coords = resolve_all(session, loc["names"])
+        coords = resolve_all(session, loc["names"], ids)
         for n, row in zip(loc["names"], agg(loc)):
             c = coords.get(n) or {}
             if c.get("lat") is None or not sum(row):

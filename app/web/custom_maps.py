@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.db import get_session
 from app.models import Corpus, CustomMap, MapPin
 from app.nlp.tree import norm
-from app.services import custom_maps, entities
+from app.services import custom_maps, entities, manual_rules
 from app.services.selection import from_params
 
 KINDS = {"city": "Город, поселение", "country": "Страна", "region": "Область", "water": "Водоём, река",
@@ -64,6 +64,12 @@ def upload(title: str = Form(..., max_length=120), image: UploadFile = File(...)
         raise HTTPException(409, "В гостевой сессии доступно три карты. Удалите одну перед загрузкой.")
     item = CustomMap(id=secrets.token_hex(16), title=title.strip(), image=data, mime=mime)
     db.add(item)
+    if manual_rules.personal(db):
+        db.flush()
+        try:
+            manual_rules.save(db, "all", "image", {item.id: {}}, map_id=item.id)
+        except ValueError as exc:
+            raise HTTPException(400, "Сначала загрузите текст") from exc
     db.commit()
     return {"id": item.id}
 
@@ -90,11 +96,15 @@ def pin(key: str, request: Request, scope: Literal["text", "corpus"], enabled: b
     get_map(db, key)
     if scope == "text" and len(sel.texts) == 1:
         column, target = MapPin.text_id, sel.texts[0]
-    elif scope == "corpus" and sel.corpus_id and db.get(Corpus, sel.corpus_id):
+    elif (scope == "corpus" and sel.corpus_id and db.get(Corpus, sel.corpus_id)
+          and (sel.corpus_ids or not manual_rules.personal(db))):
         column, target = MapPin.corpus_id, sel.corpus_id
     else:
         raise HTTPException(400, "Выберите один текст или корпус")
-    if enabled:
+    if manual_rules.personal(db):
+        level = str(target) if scope == "text" else f"corpus:{target}"
+        manual_rules.save(db, level, "map", {"": {"map_id": key} if enabled else None}, map_id=key)
+    elif enabled:
         stmt = insert(MapPin).values({column: target, MapPin.map_id: key})
         db.execute(stmt.on_conflict_do_update(index_elements=[column], set_={"map_id": key}))
     else:

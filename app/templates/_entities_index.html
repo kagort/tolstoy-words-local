@@ -21,16 +21,17 @@
     {% if ents.n_hidden and not ent_hidden %} · <a href="#" onclick="entShowHidden(); return false;">скрытые ({{ ents.n_hidden }})</a>{% endif %}
     {% if not ent_hidden %}<button type="button" class="small secondary" data-selected-mentions data-query="{{ selq }}" onclick="showSelectedMentions()" disabled>Упоминания</button>{% endif %}
   </div>
+  {% include "_rule_scope.html" %}
   <div class="ent-buttons">
     {% if ent_hidden %}
     <button type="button" onclick="entHide(entChecked(), false)">↩ Вернуть отмеченные</button>
     {% else %}
-    <button type="button" class="danger" onclick="entHide(entChecked(), true)" title="«это не имя»: скрыть отмеченные во всех текстах (можно вернуть)">{{ icon('trash') }}Не имя — скрыть</button>
+    <button type="button" class="danger" onclick="entHide(entChecked(), true)" title="«это не имя»: скрыть отмеченные (можно вернуть)">{{ icon('trash') }}Не имя — скрыть</button>
     <span class="pair"><select name="etype" aria-label="класс"><option value="">класс как у модели</option>{% for k, v in ETYPE_ONE.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
       <button type="submit" class="secondary" formaction="/entities/etype" onclick="return entPrepare()">Перенести в класс</button></span>
     <span class="pair ent-merge-fields"><input type="text" name="canonical" id="merge-canonical" placeholder="имя персонажа (пусто — самое длинное)">
-      <select name="scope" aria-label="где"><option value="all">во всех текстах</option>
-        {% for t in ent_texts[:200] %}<option value="{{ t.id }}" {{ 'selected' if ent_texts|length == 1 }}>только в «{{ t.title|truncate(40) }}»</option>{% endfor %}</select></span>
+      {% if not request.session.get("account_id") %}<select name="scope" aria-label="где"><option value="all">во всех текстах</option>
+        {% for t in ent_texts[:200] %}<option value="{{ t.id }}" {{ 'selected' if ent_texts|length == 1 }}>только в «{{ t.title|truncate(40) }}»</option>{% endfor %}</select>{% endif %}</span>
     <div class="ent-name-actions">
       <button type="submit" class="secondary" formaction="/entities/merge" onclick="return entPrepareMerge()">Объединить</button>
       <details class="inline-details ent-dict"><summary class="btn">{{ icon('book') }}Словарь из отмеченных</summary>
@@ -78,6 +79,7 @@
         <label>Слить с именем (вариант того же героя)</label><input type="text" name="canonical" placeholder="например: Пьер Безухов">
         <label class="check"><input type="checkbox" name="hidden" value="1"> это не имя — скрыть</label>
         <button class="small" type="submit">Сохранить</button>
+        {% if request.session.get('account_id') %}<button class="small secondary" name="reset" value="1">Сбросить в выбранной области</button>{% endif %}
       </form></details>{% endif %}</td>{% endif %}</tr>
   {% else %}<tr><td colspan="9" class="muted">{{ 'Скрытых имён нет.' if ent_hidden else 'Имён не найдено.' }}</td></tr>{% endfor %}
 </table>

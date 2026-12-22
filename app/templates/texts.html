@@ -3,6 +3,7 @@
 {% block content %}
 {% if workspace_guest %}<p class="help">До 10 000 слов на текст, до 5 текстов и 25 000 слов за сессию.</p>{% endif %}
 <h1>Тексты</h1>
+{% if not workspace_guest and not guest_mode %}<p><a class="btn secondary" href="/settings-archive">Архив правок и словарей</a></p>{% endif %}
 
 <details class="panel" {% if not texts %}open{% endif %}>
   <summary><strong>Загрузить тексты</strong></summary>

@@ -2,6 +2,7 @@
 {% block title %}Словари{% endblock %}
 {% block content %}
 <h1>Словари</h1>
+{% if not workspace_guest and not guest_mode %}<p><a class="btn secondary" href="/settings-archive?only=dictionaries">Архив правок и словарей</a></p>{% endif %}
 <div class="grid cols-2">
   <div class="panel">
     {% if dictionaries %}

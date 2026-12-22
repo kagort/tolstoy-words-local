@@ -63,6 +63,12 @@ def get_session() -> Iterator[Session]:
     """Зависимость FastAPI: одна сессия на запрос."""
     session = SessionLocal()
     try:
+        from app.services.manual_rules import personal
+        if personal(session) and session.scalar(text(
+            "SELECT EXISTS (SELECT 1 FROM texts WHERE created_at <= now() - interval '72 hours')"
+        )):
+            from app.services.accounts import purge
+            purge(session)
         yield session
     finally:
         session.close()

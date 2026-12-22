@@ -23,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Place
+from app.services import manual_rules as rules
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 SMALL_TOWN = 20_000  # меньше — помечаем «проверить»
@@ -167,9 +168,18 @@ def describe(c: Cand, name: str = "") -> str:
     return ", ".join(parts)
 
 
-def resolve_all(session: Session, names: list[str]) -> dict[str, dict]:
+def resolve_all(session: Session, names: list[str], ids=None, *, manual=None) -> dict[str, dict]:
     """{имя: {lat, lon, source, label, options}} — source: manual | auto | none (не на карте) | missing (не найдено)."""
-    manual = {p.norm: p for p in session.scalars(select(Place).where(Place.norm.in_([key(n) for n in names] or ["-"])))}
+    if manual is None and rules.personal(session):
+        scoped = rules.effective(session, "place", ids)
+        manual = {}
+        for n in names:
+            k = key(n)
+            values = [scoped.get((tid, k)) for tid in ids or []]
+            if values and values[0] and all(v == values[0] for v in values):
+                manual[k] = Place(norm=k, **values[0])
+    if manual is None:
+        manual = {p.norm: p for p in session.scalars(select(Place).where(Place.norm.in_([key(n) for n in names] or ["-"])))}
     from app.services.mention_splits import names as split_names
 
     separated = split_names(session)
@@ -223,21 +233,35 @@ def place_map(session: Session, text_ids: list[int], top: int | None = 300, *,
     items = idx["items"]
     # Контекст для выбора одноимённого города не должен меняться при поиске.
     names = [it["name"] for it in items]
-    res = resolve_all(session, idx["place_names"] if query and items else names)
+    scoped = rules.effective(session, "place", text_ids) if rules.personal(session) else {}
+    res = resolve_all(session, idx["place_names"] if query and items else names, text_ids)
     background = []
     if highlight and query and items:
         found = set(names)
         background = [[r["lon"], r["lat"]] for n, r in res.items() if n not in found and r["lat"] is not None]
     points, unresolved = [], []
     for it in items:
-        r = res[it["name"]]
-        row = {**it, **r}
-        (points if r["lat"] is not None else unresolved).append(row)
+        name = it["name"]
+        groups = {}
+        for tid, count in it.get("text_counts", {}).items():
+            fields = scoped.get((tid, key(name)), {})
+            groups.setdefault(tuple(sorted(fields.items())), {})[tid] = count
+        for fields, counts in groups.items() or [((), {})]:
+            r = res[name]
+            if fields and (len(groups) > 1 or len(counts) != len(text_ids)):
+                manual = {key(name): Place(norm=key(name), **dict(fields))}
+                r = resolve_all(session, [name], manual=manual)[name]
+            row = {**it, **r}
+            if counts:
+                row.update(count=sum(counts.values()), texts=len(counts), text_counts=counts)
+                if len(groups) > 1:
+                    row["point_key"] = f"{name} · {min(counts)}"
+            (points if r["lat"] is not None else unresolved).append(row)
     route = sorted(points, key=lambda p: p["first"]) if len(text_ids) == 1 else []
     countries_rows = country_stats(points)
     return {"points": points, "unresolved": unresolved, "route": [{"name": p["name"], "lat": p["lat"], "lon": p["lon"]} for p in route],
             "query": query, "background": background,
-            "total": idx["total"], "n_mentions": sum(p["count"] for p in points), "single_text": len(text_ids) == 1,
+            "total": idx["total"] + len(points) + len(unresolved) - len(items), "n_mentions": sum(p["count"] for p in points), "single_text": len(text_ids) == 1,
             "to_check": sum(1 for p in points if p.get("ambiguous") or p.get("doubtful")),
             "countries": countries_rows, "outside": next((c for c in countries_rows if c["cc"] is None), None),
             "missing": idx["missing"]}
@@ -267,10 +291,19 @@ def country_stats(points: list[dict]) -> list[dict]:
     return rows
 
 
-def set_place(session: Session, name: str, action: str, coords: str = "", option: int | None = None, kind: str = "") -> str:
+def set_place(session: Session, name: str, action: str, coords: str = "", option: int | None = None, kind: str = "", scope="all") -> str:
     """Ручная правка: action = coords («55.75, 37.62»), option (вариант из справочника), kind (вид объекта),
     none (не на карте), reset."""
     k = key(name)
+    if rules.personal(session):
+        if action == "reset":
+            rules.save(session, scope, "place", {k: None})
+            return "Правка места сброшена в выбранной области"
+        p = Place(norm=k, source="auto")
+        message = _apply_place(session, p, name, action, coords, option, kind)
+        fields = ("kind",) if action == "kind" else ("lat", "lon", "source", "label", "country")
+        rules.save(session, scope, "place", {k: {f: getattr(p, f) for f in fields}})
+        return message
     p = session.get(Place, k)
     if action == "reset":
         if p is not None:
@@ -279,6 +312,10 @@ def set_place(session: Session, name: str, action: str, coords: str = "", option
     if p is None:
         p = Place(norm=k, source="auto")
         session.add(p)
+    return _apply_place(session, p, name, action, coords, option, kind)
+
+
+def _apply_place(session, p, name, action, coords, option, kind):
     if action == "kind":
         if kind and kind not in EDIT_KINDS:
             raise ValueError("Неизвестный вид объекта")

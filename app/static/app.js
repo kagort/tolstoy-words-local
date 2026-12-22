@@ -621,7 +621,10 @@ async function entRefresh() {
   const res = await fetch(analysisPath + '/entities-index?' + qs);
   if (!res.ok || seq !== entSeq) return;  // ответ на устаревший ввод — не показываем
   const box = document.getElementById('ent-index');
+  const scope = document.getElementById('rule-scope')?.value;
   if (box) box.innerHTML = await res.text();
+  const choice = document.getElementById('rule-scope');
+  if (choice && [...choice.options].some(o => o.value === scope)) choice.value = scope;
   history.replaceState(null, '', analysisPath + '?' + qs);
   entCount();
 }
@@ -750,15 +753,21 @@ function entPrepare() {
   if (!entChecked().length) { toast('Отметьте имена в указателе'); return false; }
   return true;
 }
-async function entHide(names, hidden, quiet) {
+// All row forms share the selection above the index or map.
+document.addEventListener('formdata', event => {
+  const choice = document.getElementById('rule-scope');
+  if (choice && ['/places', '/entities/etype', '/entities/override', '/entities/split', '/entities/merge']
+    .includes(event.target.getAttribute('action'))) event.formData.set('scope', choice.value);
+});
+async function entHide(names, hidden, quiet, scope = document.getElementById('rule-scope')?.value || 'all') {
   if (!names.length) { toast('Отметьте имена в указателе'); return; }
   const res = await fetch('/api/entities/hide', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ names, hidden }) });
+    body: JSON.stringify({ names, hidden, scope }) });
   if (!res.ok) { toast('Не удалось сохранить правку'); return; }
   await entRefresh();
   if (quiet) return;
   const what = names.length === 1 ? `«${names[0]}»` : `имён: ${names.length}`;
-  toast(hidden ? `Скрыто ${what}` : `Возвращено ${what}`, hidden ? { label: 'Отменить', run: () => entHide(names, false, true) } : null);
+  toast(hidden ? `Скрыто ${what}` : `Возвращено ${what}`, hidden ? { label: 'Отменить', run: () => entHide(names, false, true, scope) } : null);
 }
 // всплывающее сообщение внизу экрана (с кнопкой действия, например «Отменить»)
 function toast(text, action) {

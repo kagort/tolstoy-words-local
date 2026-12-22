@@ -268,7 +268,18 @@ function setupTimeline(root, el, ready, {years, pins, query}, relief) {
 
 function renderGeo(root) {
   const {geo, epochs, mode, kindsData, mentions} = JSON.parse(root.querySelector('#geo-data').textContent);
-  const open = name => showMarked(mentions + '&name=' + encodeURIComponent(name), 'Упоминания: ' + name);
+  const places = new Map([...geo.points, ...geo.unresolved].map(p => [p.point_key || p.name, p]));
+  const open = key => {
+    const p = places.get(key);
+    const name = p?.name || key;
+    const url = new URL(mentions, location.origin);
+    if (p?.point_key) {
+      url.searchParams.delete('texts');
+      Object.keys(p.text_counts).forEach(id => url.searchParams.append('texts', id));
+    }
+    url.searchParams.set('name', name);
+    showMarked(url.pathname + url.search, 'Упоминания: ' + name);
+  };
   root.addEventListener('click', e => {
     if (e.target.closest('.geo-name')) open(e.target.closest('[data-place]').dataset.place);
   });
@@ -322,10 +333,10 @@ function renderGeo(root) {
       const pts = geo.points.filter(p => (p.kind || 'city') === k);
       traces.push({ type: 'scattergeo', mode: 'markers+text', name: kinds[k] || k, lat: pts.map(p => p.lat), lon: pts.map(p => p.lon),
         text: pts.map(p => top.has(p.name) ? p.name : ''), textposition: 'top center', textfont: { size: 11 },
-        customdata: pts.map(p => [p.name, p.count, p.label]),
+        customdata: pts.map(p => [p.point_key || p.name, p.count, p.label, p.name]),
         marker: { size: pts.map(p => 6 + 28 * Math.sqrt(p.count / maxC)), color: palette[k] || cssVar('--accent'), opacity: 0.75,
           line: { width: 1, color: cssVar('--panel') } },
-        hovertemplate: '<b>%{customdata[0]}</b><br>упоминаний: %{customdata[1]}<br>%{customdata[2]}<extra></extra>' });
+        hovertemplate: '<b>%{customdata[3]}</b><br>упоминаний: %{customdata[1]}<br>%{customdata[2]}<extra></extra>' });
     });
   }
   const geoLayout = scope => ({ geo: { scope, resolution: 110, showcountries: el.layout?.geo?.showcountries ?? true,

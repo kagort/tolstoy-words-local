@@ -9,11 +9,13 @@
     <a id="geo-custom" href="{{ request.url.path }}{{ qs(request, geo_mode='custom', geo_base=None, map_id=None) }}">Своя карта</a>
     {% endif %}
   </nav>
+  {% if not guest_mode and not workspace_guest %}<a href="/settings-archive">Архив правок</a>{% endif %}
 </div>
 {% if geo_mode == 'custom' %}
   {% include "_custom_map.html" %}
 {% else %}
 {% set back = request.url.path ~ '?' ~ request.url.query %}
+{% include "_rule_scope.html" %}
 <div class="panel">
   <div class="row" style="align-items:center">
     <input id="geo-search" type="search" aria-label="Найти место" placeholder="Найти место…" value="{{ geo.query }}" maxlength="160" aria-describedby="geo-hint">
@@ -121,7 +123,7 @@
         <option value="hide">Не имя — скрыть</option>
       </select>
     </label>
-    <p class="help">Правка действует во всех текстах. Вернуть имя можно на вкладке «Имена».</p>
+    <p class="help">Вернуть имя можно на вкладке «Имена».</p>
     <button class="small" type="submit">Применить к имени</button>
   </form>
   <form method="post" action="/places" class="small" style="margin-top:4px">
@@ -136,7 +138,7 @@
     <input type="text" name="coords" placeholder="55.75, 37.62" style="width:160px">
     <button class="small" type="submit" name="action" value="coords">Поставить</button>
     <div style="margin-top:4px"><button class="small secondary" type="submit" name="action" value="none" title="выдуманное место или ошибка распознавания">Не на карте</button>
-      {% if p.source in ('manual', 'none') %}<button class="small secondary" type="submit" name="action" value="reset">Сбросить правку</button>{% endif %}</div>
+      {% if p.source in ('manual', 'none') or p.kind_manual %}<button class="small secondary" type="submit" name="action" value="reset">Сбросить правку</button>{% endif %}</div>
   </form></details>
 {% endmacro %}
 
@@ -162,15 +164,15 @@
   <div class="panel table-scroll"><h3 style="margin-top:0" id="geo-points">Места на карте</h3>{{ pager("points") }}
     <table><tr><th>Место</th><th class="num">Упоминаний</th><th>Что нашлось</th><th></th></tr>
       {% for p in (geo_tables.points.rows if geo_tables else geo.points) %}
-      <tr data-place="{{ p.name }}"><td><button type="button" class="link-btn geo-name" title="Открыть упоминания">{{ p.name }}</button>
+      <tr data-place="{{ p.point_key or p.name }}"><td><button type="button" class="link-btn geo-name" title="Открыть упоминания">{{ p.name }}</button>
         {% if geo_mode != "countries" %}<br><button type="button" class="link geo-focus">Показать на карте</button>{% endif %}</td><td class="num">{{ p.count }}</td>
-        <td class="small">{{ p.label }}{% if p.source == 'manual' %} <span class="badge" title="поставлено вручную">✎</span>{% elif p.ambiguous %} <span class="badge warn" title="в справочнике несколько мест с таким названием — проверьте">?</span>{% elif p.doubtful %} <span class="badge warn" title="совпало с небольшим населённым пунктом — возможно, это выдуманное место или не место вовсе">проверить</span>{% endif %}</td>
+        <td class="small">{{ p.label }}{% if p.point_key %} · {{ p.lat }}, {{ p.lon }}{% endif %}{% if p.source == 'manual' %} <span class="badge" title="поставлено вручную">✎</span>{% elif p.ambiguous %} <span class="badge warn" title="в справочнике несколько мест с таким названием — проверьте">?</span>{% elif p.doubtful %} <span class="badge warn" title="совпало с небольшим населённым пунктом — возможно, это выдуманное место или не место вовсе">проверить</span>{% endif %}</td>
         <td>{% if not guest_mode %}{{ place_form(p) }}{% endif %}</td></tr>{% endfor %}
     </table></div>
   <div class="panel table-scroll"><h3 style="margin-top:0" id="geo-unresolved">Без координат</h3>{{ pager("unresolved") }}
     {% if geo.unresolved %}<table><tr><th>Место</th><th class="num">Упоминаний</th><th>Почему</th><th></th></tr>
       {% for p in (geo_tables.unresolved.rows if geo_tables else geo.unresolved) %}
-      <tr data-place="{{ p.name }}"><td><button type="button" class="link-btn geo-name" title="Открыть упоминания">{{ p.name }}</button></td><td class="num">{{ p.count }}</td><td class="small muted">{{ p.label }}</td>
+      <tr data-place="{{ p.point_key or p.name }}"><td><button type="button" class="link-btn geo-name" title="Открыть упоминания">{{ p.name }}</button></td><td class="num">{{ p.count }}</td><td class="small muted">{{ p.label }}</td>
         <td>{% if not guest_mode %}{{ place_form(p) }}{% endif %}</td></tr>{% endfor %}
     </table>
     <p class="help">Если за место принята фамилия или другое название, нажмите «править» и измените класс имени.</p>

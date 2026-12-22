@@ -17,6 +17,7 @@ from sqlalchemy import and_, delete, func, select, text as sql
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
+from app.services import manual_rules as rules
 from app.models import Entity, EntityOverride, Hit, SentenceRow, TextDoc, TokenRow
 from app.nlp.parsers import _morph
 from app.nlp.tree import norm, parse_feats
@@ -174,6 +175,8 @@ def overrides(session: Session) -> dict:
     """Правки имён: {"ovr": {норм.: EntityOverride}, "glob": {вариант: персонаж}, "text": {(текст, вариант): персонаж}}."""
     from app.models import EntityAlias
 
+    if rules.personal(session):
+        return rules.names(session)
     glob, per_text = {}, {}
     for a in session.scalars(select(EntityAlias)):
         if a.text_id is None:
@@ -191,7 +194,7 @@ def resolve(norm_name: str, etype: str, ovr: dict, text_id: int | None = None) -
     name, typ, hidden = norm_name, etype, False
     while name not in seen:
         seen[name] = len(seen)
-        o = o_map.get(name)
+        o = ovr.get("local", {}).get((text_id, name)) or o_map.get(name)
         if o is not None:
             hidden = hidden or o.hidden
             typ = o.etype or typ
@@ -250,16 +253,20 @@ def entity_index(session: Session, text_ids: list[int], etype: str | None = None
             n_hidden.add(name)
         if hidden != hidden_only:
             continue
-        a = agg.setdefault(name, {"name": name, "types": Counter(), "count": 0, "tids": set(), "variants": Counter(), "first": first})
+        if etype and rules.personal(session) and typ2 != etype:
+            continue
+        a = agg.setdefault(name, {"name": name, "types": Counter(), "count": 0, "tids": Counter(), "variants": Counter(), "first": first})
         a["types"][typ2] += c
         a["count"] += c
-        a["tids"].add(tid)
+        a["tids"][tid] += c
         a["variants"][norm_name] += c
         a["first"] = min(a["first"], first)
     from app.services.mention_splits import names as split_names
 
     separated = split_names(session)
     edited = set(separated) | set(ovr["ovr"]) | set(ovr["glob"]) | {n for _, n in ovr["text"]}
+    selected = set(text_ids)
+    edited.update(n for tid, n in ovr.get("local", {}) if tid in selected)
     need_feats = features or bool(flags & {"noise", "init", "lower"})
     feats = name_features(session, text_ids, ovr, hidden_only) if need_feats and agg else {}
     place_names = []
@@ -273,6 +280,8 @@ def entity_index(session: Session, text_ids: list[int], etype: str | None = None
               "other_mentions": a["count"] - a["variants"][a["name"]] - sum(a["variants"][v] for v in variants),
               "variants": variants, "all_variants": [v for v in a["variants"] if v != a["name"]], "first": a["first"],
               "edited": a["name"] in edited or any(v in edited for v in a["variants"])}
+        if etype == "LOC" and rules.personal(session):
+            it["text_counts"] = dict(a["tids"])
         if need_feats:
             f = feats.get(a["name"], {"n": a["count"], "init": 0, "propn": 0, "lower": 0})
             it["noise"], it["reasons"] = noise_score(a["name"], f, it["texts"])
@@ -404,10 +413,12 @@ def noise_score(name: str, f: dict, texts: int) -> tuple[float, list[str]]:
     return round(min(s, 1.0), 2), reasons
 
 
-def set_hidden(session: Session, names: list[str], hidden: bool) -> list[int]:
+def set_hidden(session: Session, names: list[str], hidden: bool, scope="all") -> list[int]:
     """«Это не имя» для группы имён (или возврат скрытых). Остальные правки (класс, слияние) сохраняются.
     Возвращает тексты, где встречаются эти имена и их варианты (для пересчёта пометок «слово внутри имени»)."""
     names = sorted({x.strip() for x in names if x and x.strip()})
+    if rules.personal(session):
+        return rules.save(session, scope, "name", {n: {"hidden": hidden} for n in names})
     for name in names:
         o = session.get(EntityOverride, name) or EntityOverride(norm=name, hidden=False)
         o.hidden = hidden
@@ -419,8 +430,10 @@ def set_hidden(session: Session, names: list[str], hidden: bool) -> list[int]:
     return _texts_of(session, names)
 
 
-def set_etype(session: Session, names: list[str], etype: str | None) -> list[int]:
+def set_etype(session: Session, names: list[str], etype: str | None, scope="all") -> list[int]:
     names = sorted({x.strip() for x in names if x and x.strip()})
+    if rules.personal(session):
+        return rules.save(session, scope, "name", {n: {"etype": etype if etype in ETYPES else None} for n in names})
     for name in names:
         o = session.get(EntityOverride, name) or EntityOverride(norm=name, hidden=False)
         o.etype = etype if etype in ETYPES else None
@@ -450,6 +463,8 @@ def _canonical_rows(session: Session, text_ids: list[int], etype: str | None = N
     for sid, tid, par, idx, norm_name, typ, st, en, eid in session.execute(q):
         name, typ2, hidden = resolve(norm_name, typ, ovr, tid)
         if hidden:
+            continue
+        if etype and rules.personal(session) and typ2 != etype:
             continue
         rows.append((sid, tid, par, idx, name, st, en, eid))
         votes[name][typ2] += 1
@@ -506,8 +521,15 @@ def _sentences(session: Session, sids: list[int], marks: dict) -> list[dict]:
 
 
 def set_override(session: Session, norm_name: str, etype: str | None = None, canonical: str | None = None,
-                 hidden: bool = False) -> None:
+                 hidden: bool = False, scope="all") -> None:
     target = (canonical or "").strip()
+    if rules.personal(session):
+        fields = dict(etype=etype if etype in ETYPES else None, hidden=hidden, canonical=target or None)
+        changes = {norm_name: fields if any(fields.values()) else None}
+        if target and target != norm_name:
+            changes[target] = {"canonical": None}
+        rules.save(session, scope, "name", changes)
+        return
     if target and target != norm_name and resolve(target, "", overrides(session))[0] == norm_name:
         _clear_global_target(session, target)
     o = session.get(EntityOverride, norm_name) or EntityOverride(norm=norm_name)
@@ -534,7 +556,7 @@ def _clear_global_target(session: Session, target: str) -> None:
             session.delete(o)
 
 
-def merge_names(session: Session, names: list[str], canonical: str, text_id: int | None = None) -> int:
+def merge_names(session: Session, names: list[str], canonical: str, text_id: int | None = None, scope="all") -> int:
     """Объединяет имена в одного персонажа: «Люба», «Любовь Андреевна», «Раневская» → «Раневская Любовь Андреевна».
 
     text_id — только в этом тексте (одноимённые герои разных произведений остаются разными). Возвращает число вариантов.
@@ -542,6 +564,11 @@ def merge_names(session: Session, names: list[str], canonical: str, text_id: int
     from app.models import EntityAlias
 
     canonical = canonical.strip()
+    if rules.personal(session):
+        changes = {n.strip(): {"canonical": canonical} for n in names if n.strip() and n.strip() != canonical}
+        changes[canonical] = {"canonical": None}
+        rules.save(session, str(text_id) if text_id else scope, "name", changes)
+        return len(changes) - 1
     n = 0
     for name in {x.strip() for x in names if x.strip()}:
         if name == canonical:
@@ -562,10 +589,13 @@ def merge_names(session: Session, names: list[str], canonical: str, text_id: int
     return n
 
 
-def split_name(session: Session, variant: str, text_ids: list[int] | None = None) -> None:
+def split_name(session: Session, variant: str, text_ids: list[int] | None = None, scope="all") -> None:
     """Отделяет вариант от персонажа: убирает его слияния (общие и для текстов выборки) и ручное «слить с»."""
     from app.models import EntityAlias
 
+    if rules.personal(session):
+        rules.save(session, scope, "name", {variant: {"canonical": None}})
+        return
     q = select(EntityAlias).where(EntityAlias.norm == variant)
     for a in session.scalars(q):
         if a.text_id is None or not text_ids or a.text_id in text_ids:

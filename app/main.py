@@ -19,7 +19,7 @@ from app import __version__
 from app.config import settings
 from app.models import CURRENT_USER
 from app.services import accounts, guests
-from app.web import custom_maps, epochs, export, guest, pages, quick_analysis, registration
+from app.web import archives, custom_maps, epochs, export, guest, pages, quick_analysis, registration
 from app.web.deps import is_admin
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -113,6 +113,7 @@ def create_app() -> FastAPI:
     def healthz():
         return {"status": "ok", "version": __version__}
 
+    app.include_router(archives.router)
     app.include_router(pages.router)
     app.include_router(custom_maps.router)
     app.include_router(epochs.router)

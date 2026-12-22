@@ -1,0 +1,12 @@
+{% if request.session.get('account_id') and not guest_mode %}
+<label class="small">Применять правки
+  <select id="rule-scope" name="scope" aria-label="Область правки">
+    {% if sel.corpus_id %}<option value="corpus:{{ sel.corpus_id }}">Весь корпус «{{ sel.corpus_name|truncate(45) }}» ({{ sel.corpus_ids|length }})</option>{% endif %}
+    {% for t in sel_texts if t.id in sel.ids %}
+    <option value="{{ t.id }}" {{ 'selected' if not sel.corpus_id and sel.ids|length == 1 }}>Только «{{ t.title|truncate(54) }}»</option>
+    {% endfor %}
+    <option value="all" {{ 'selected' if not sel.corpus_id and sel.ids|length != 1 }}>Все мои текущие тексты</option>
+  </select>
+</label>
+<span class="help">Срок каждой правки — до истечения 72 часов с загрузки соответствующего текста. Правка текста важнее корпусной.</span>
+{% endif %}

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.models import Corpus, EpochPin, TextDoc
+from app.services import manual_rules
 from app.services.selection import from_params
 from app.web.custom_maps import check_write
 
@@ -34,7 +35,7 @@ def targets(db, sel):
         doc = db.get(TextDoc, sel.texts[0])
         if doc:
             result["text"] = (EpochPin.text_id, doc.id, doc.title)
-    if sel.corpus_id and (corpus := db.get(Corpus, sel.corpus_id)):
+    if sel.corpus_id and (sel.corpus_ids or not manual_rules.personal(db)) and (corpus := db.get(Corpus, sel.corpus_id)):
         result["corpus"] = (EpochPin.corpus_id, corpus.id, corpus.name)
     return result
 
@@ -42,6 +43,10 @@ def targets(db, sel):
 def context(db, sel):
     pins = {}
     for scope, (column, key, title) in targets(db, sel).items():
+        if manual_rules.personal(db):
+            value = manual_rules.pin(db, sel, "epoch", scope) or {}
+            pins[scope] = dict(title=title, year=value.get("year"), layer=value.get("layer"))
+            continue
         pin = db.scalar(select(EpochPin).where(column == key))
         pins[scope] = dict(title=title, year=pin.year if pin else None, layer=pin.layer if pin else None)
     return dict(years=YEARS, pins=pins, query=sel.query(False))
@@ -55,7 +60,13 @@ def update(request: Request, scope: Literal["text", "corpus"], year: int | None 
     if not target:
         raise HTTPException(400, "Выберите один текст или корпус")
     column, key, _ = target
-    if year is None:
+    if manual_rules.personal(db):
+        if year is not None and (not year or not YEARS[0] <= year <= YEARS[-1]):
+            raise HTTPException(422, "Укажите год в пределах шкалы, кроме нуля")
+        level = str(key) if scope == "text" else f"corpus:{key}"
+        value = dict(year=year, layer=nearest(year)) if year else None
+        manual_rules.save(db, level, "epoch", {"": value})
+    elif year is None:
         db.execute(delete(EpochPin).where(column == key))
     else:
         if not year or not YEARS[0] <= year <= YEARS[-1]:

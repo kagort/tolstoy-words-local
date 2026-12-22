@@ -5,7 +5,7 @@
   <div><label>Связь — встречаются</label><select name="eunit" form="sel-form">{% for k, v in UNITS.items() %}<option value="{{ k }}" {{ 'selected' if ent_unit == k }}>{{ v }}</option>{% endfor %}</select></div>
   <div><label>Сопоставить со словарём</label><select name="cross" form="sel-form">{% for k, v in ETYPES.items() %}<option value="{{ k }}" {{ 'selected' if ent_cross == k }}>{{ v }} × слова словаря</option>{% endfor %}</select></div>
   <div class="shrink"><button type="submit" form="sel-form">Показать</button></div>
-  {% if not guest_mode and not workspace_guest %}<div class="shrink">Скачать: <a href="/export/entities.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/entities.csv{{ qs(request) }}">CSV</a></div>{% endif %}
+  {% if not guest_mode and not workspace_guest %}<div class="shrink"><a href="/settings-archive">Архив правок</a> · Скачать: <a href="/export/entities.xlsx{{ qs(request) }}">XLSX</a> · <a href="/export/entities.csv{{ qs(request) }}">CSV</a></div>{% endif %}
 </div>
 {% if ents.missing %}
 <div class="flash info">Для {{ ents.missing|length }} текстов выборки имена собственные ещё не извлечены (тексты загружены до версии 0.6 или задача ещё идёт).
@@ -88,8 +88,8 @@
   <p class="help">Модель Natasha обучена на новостях: в художественных текстах она путает фамилии и города («Ростов»), принимает иностранные фразы и
     первые слова предложений за имена, делит одного героя на варианты («Андрей», «князь Андрей», «Болконский»).
     Шум: фильтр «вероятный шум» (или поиск и быстрые фильтры) → «Отметить все найденные» → «Не имя — скрыть»; значок корзины в строке — скрыть одно имя.
-    Скрытые не пропадают: «Показывать: скрытые» → «Вернуть». Варианты одного героя — флажками и «Объединить» (во всех текстах или в одном),
-    ✕ у варианта — отделить. Правки действуют во всех текстах и выгрузках и сохраняются при повторном извлечении.</p>
+    Скрытые не пропадают: «Показывать: скрытые» → «Вернуть». Варианты одного героя — флажками и «Объединить»,
+    ✕ у варианта — отделить. Правки учитываются в выбранной области и выгрузках и сохраняются при повторном извлечении.</p>
 </div>
 
 <script>

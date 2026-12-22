@@ -21,6 +21,13 @@ def pins(db, sel):
             CustomMap.__table__.create(db.connection(), checkfirst=True)
             MapPin.__table__.create(db.connection(), checkfirst=True)
             db.commit()
+    from app.services import manual_rules
+    if manual_rules.personal(db):
+        result = {}
+        for level, enabled in (("text", len(sel.texts) == 1), ("corpus", sel.corpus_id)):
+            if enabled:
+                result[level] = (manual_rules.pin(db, sel, "map", level) or {}).get("map_id")
+        return result
     result = {}
     if len(sel.texts) == 1:
         result["text"] = db.scalar(select(MapPin.map_id).where(MapPin.text_id == sel.texts[0]))

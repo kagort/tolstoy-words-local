@@ -5,16 +5,17 @@ import hmac
 import json
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
 from app.db import Base, SessionLocal, engine, workspace_database
-from app.models import Corpus, CustomMap, Dictionary, EntityAlias, Job, Place, StopList, TextDoc
+from app.models import Corpus, CustomMap, Dictionary, Job, ManualRule, StopList, TextDoc
+from app.services.manual_rules import RETENTION
 
-RETENTION = timedelta(days=3)
+
 ACCOUNT_ID = re.compile(r"[0-9a-f]{32}\Z")
 
 
@@ -118,7 +119,8 @@ def purge(db, now=None) -> None:
     cutoff = (now or datetime.now(timezone.utc)) - RETENTION
     expired_texts = set(db.scalars(delete(TextDoc).where(TextDoc.created_at <= cutoff).returning(TextDoc.id)))
     expired_dictionaries = set(db.scalars(delete(Dictionary).where(Dictionary.created_at <= cutoff).returning(Dictionary.id)))
-    for model in (Corpus, StopList, EntityAlias, Job):
+    db.execute(delete(Corpus).where(Corpus.created_at <= cutoff, ~Corpus.texts.any()))
+    for model in (StopList, Job):
         db.execute(delete(model).where(model.created_at <= cutoff))
     if expired_texts or expired_dictionaries:
         for job in db.scalars(select(Job)):
@@ -131,9 +133,8 @@ def purge(db, now=None) -> None:
                     job.params = {**params, "text_ids": remaining}
                 else:
                     db.delete(job)
-    db.execute(delete(CustomMap).where(CustomMap.updated_at <= cutoff))
-    db.execute(delete(Place).where(Place.updated_at <= cutoff))
-    db.execute(text("DELETE FROM entity_overrides WHERE created_at <= :cutoff"), {"cutoff": cutoff})
+    db.execute(delete(CustomMap).where(~select(ManualRule.text_id).where(
+        ManualRule.map_id == CustomMap.id).exists()))
     db.commit()
 
 

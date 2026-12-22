@@ -137,6 +137,7 @@ def from_params(session: Session, qp, corpus_key: str = "corpus_id") -> Selectio
     from app.services.stopwords import resolve
 
     sel.stopset = resolve(session, sel.stop)
+    session.info["corpus_id"] = sel.corpus_id
     sel.corpus_ids = A.corpus_text_ids(session, sel.corpus_id)
     sel.corpus_name = A.corpus_label(session, sel.corpus_id)
     # отметки текстов другого корпуса (после смены корпуса) не должны давать пустую выборку

@@ -195,7 +195,7 @@ function reliefView(root, geo, traces, rows, open) {
     }
     const hover = L.tooltip({direction:'right', offset:[12,0]});
     for (const trace of traces) {
-      trace.customdata?.forEach(([name, count, kind], i) => {
+      trace.customdata?.forEach(([name, count, kind, label], i) => {
         const radius = trace.marker.size[i] / 2;
         const marker = L.circleMarker([trace.lat[i],trace.lon[i]], {radius, weight:1.5,
           color:'#fff', fillColor:trace.marker.color, fillOpacity:0.85}).addTo(map);
@@ -203,7 +203,7 @@ function reliefView(root, geo, traces, rows, open) {
         marker.on('click', () => open(name));
         marker.on('mouseover', () => {
           const text = document.createElement('span');
-          text.textContent = name + ' · ' + count + (kind ? ' · ' + kind : '');
+          text.textContent = (label || name) + ' · ' + count + (kind ? ' · ' + kind : '');
           hover.setLatLng(marker.getLatLng()).setContent(text).addTo(map);
           rows.get(name)?.classList.add('geo-active');
         });
@@ -211,7 +211,7 @@ function reliefView(root, geo, traces, rows, open) {
       });
     }
     for (const p of geo.points.slice(0,25)) {
-      const marker = markers.get(p.name);
+      const marker = markers.get(p.point_key || p.name);
       if (marker) names.push({marker, label:p.name, radius:marker.getRadius()});
     }
     map.on('moveend', nameLayer);

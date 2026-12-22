@@ -259,6 +259,19 @@ def flag_name_hits(session: Session, dictionary_ids: list[int] | None = None, te
     """
     from sqlalchemy import text as sql
 
+    from app.services.manual_rules import personal
+
+    # Stored dictionary hit flags are shared by all corpora of a text.
+    join = "LEFT JOIN entity_overrides o ON o.norm = e.norm"
+    if personal(session):
+        join = """LEFT JOIN manual_rules g ON g.text_id=e.text_id AND g.norm=e.norm
+                    AND g.scope='all' AND g.kind='name'
+                  LEFT JOIN manual_rules l ON l.text_id=e.text_id AND l.norm=e.norm
+                    AND l.scope='text' AND l.kind='name'
+                  CROSS JOIN LATERAL (SELECT
+                    ((coalesce(g.value,'{}') || coalesce(l.value,'{}'))->>'hidden')::boolean AS hidden,
+                    (coalesce(g.value,'{}') || coalesce(l.value,'{}'))->>'etype' AS etype) o"""
+    propn_sql = PROPN_SQL.replace("LEFT JOIN entity_overrides o ON o.norm = e.norm", join)
     dicts = list(session.scalars(select(Dictionary).where(Dictionary.id.in_(dictionary_ids)) if dictionary_ids
                                  else select(Dictionary)))
     flagged = 0
@@ -268,7 +281,7 @@ def flag_name_hits(session: Session, dictionary_ids: list[int] | None = None, te
                   "tids": text_ids or [-1], "all_texts": not text_ids}
         scope = "h.dictionary_id = :d AND (:all_texts OR h.text_id = ANY(:tids))"
         # внутри любого имени собственного — для «Имена собственные: не учитывать» (не зависит от count_names)
-        session.execute(sql(f"UPDATE dictionary_hits h SET in_propn = {PROPN_SQL} WHERE {scope}"), params)
+        session.execute(sql(f"UPDATE dictionary_hits h SET in_propn = {propn_sql} WHERE {scope}"), params)
         if st.get("count_names"):
             session.execute(sql(f"UPDATE dictionary_hits h SET in_name = false WHERE {scope} AND h.in_name"), params)
             continue
@@ -277,7 +290,7 @@ def flag_name_hits(session: Session, dictionary_ids: list[int] | None = None, te
                 SELECT 1 FROM entities e
                 JOIN tokens t ON t.id = h.token_id
                 JOIN dictionary_entries de ON de.id = h.entry_id
-                LEFT JOIN entity_overrides o ON o.norm = e.norm
+                {join}
                 WHERE e.sentence_id = h.sentence_id AND t.start_char >= e.start_char AND t.end_char <= e.end_char
                   AND coalesce(o.hidden, false) = false
                   AND coalesce(o.etype, e.etype) = 'PER'

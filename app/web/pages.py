@@ -1254,6 +1254,21 @@ def entities_index_fragment(request: Request, db: Session = Depends(get_session)
     return templates.TemplateResponse(request, "_entities_index.html", ctx)
 
 
+def _check_scope(db, scope):
+    from app.services import manual_rules
+    if manual_rules.personal(db):
+        try:
+            _, cid, _ = manual_rules.targets(db, scope)
+        except (ValueError, AttributeError) as exc:
+            raise HTTPException(400, "Выберите доступный текст или корпус") from exc
+        db.info["corpus_id"] = cid
+    return scope
+
+
+def _edit_scope(scope: str = Form("all"), db: Session = Depends(get_session)):
+    return _check_scope(db, scope)
+
+
 @router.post("/api/entities/hide")
 async def entities_hide(request: Request, db: Session = Depends(get_session)):
     """«Это не имя» для группы имён (hidden=true) или возврат скрытых (hidden=false); без перезагрузки страницы."""
@@ -1264,7 +1279,8 @@ async def entities_hide(request: Request, db: Session = Depends(get_session)):
     names = [str(x) for x in body.get("names") or [] if str(x).strip()][:20000]
     if not names:
         return JSONResponse({"error": "не отмечено ни одного имени"}, status_code=400)
-    tids = set_hidden(db, names, bool(body.get("hidden", True)))
+    scope = _check_scope(db, body.get("scope", "all"))
+    tids = set_hidden(db, names, bool(body.get("hidden", True)), scope)
     db.flush()
     if tids:  # скрытое «имя» возвращает слова словаря в частоты, возвращённое — снова исключает
         flag_name_hits(db, text_ids=tids)
@@ -1273,7 +1289,7 @@ async def entities_hide(request: Request, db: Session = Depends(get_session)):
 
 
 @router.post("/entities/etype")
-def entities_etype(request: Request, names: list[str] = Form([]), names_all: str = Form(""), etype: str = Form(""),
+def entities_etype(request: Request, scope: str = Depends(_edit_scope), names: list[str] = Form([]), names_all: str = Form(""), etype: str = Form(""),
                    back: str = Form("/analysis?tab=entities"), db: Session = Depends(get_session)):
     """Сменить класс имён из указателя или географии, либо скрыть ошибочное имя."""
     from app.services.entities import ETYPE_ONE, set_etype, set_hidden
@@ -1285,13 +1301,13 @@ def entities_etype(request: Request, names: list[str] = Form([]), names_all: str
     elif etype and etype != "hide" and etype not in ETYPE_ONE:
         flash(request, "Неизвестный класс имени", "error")
     else:
-        tids = set_hidden(db, names, True) if etype == "hide" else set_etype(db, names, etype or None)
+        tids = set_hidden(db, names, True, scope) if etype == "hide" else set_etype(db, names, etype or None, scope)
         db.flush()
         if tids:
             flag_name_hits(db, text_ids=tids)
         db.commit()
         if etype == "hide":
-            flash(request, "Имя скрыто во всех текстах. Вернуть его можно в разделе «Имена» → «Скрытые».", "success")
+            flash(request, "Имя скрыто. Вернуть его можно в разделе «Имена» → «Скрытые».", "success")
         else:
             flash(request, f"Класс «{ETYPE_ONE.get(etype, 'как определила модель')}»: имён {len(names)}", "success")
     return redirect(back if back.startswith("/") else "/analysis?tab=entities")
@@ -1524,11 +1540,13 @@ def entity_cooccurrence(request: Request, db: Session = Depends(get_session)):
 
 
 @router.post("/entities/override")
-def entity_override(request: Request, norm: str = Form(...), etype: str = Form(""), canonical: str = Form(""),
+def entity_override(request: Request, scope: str = Depends(_edit_scope), reset: bool = Form(False), norm: str = Form(...), etype: str = Form(""), canonical: str = Form(""),
                     hidden: str | None = Form(None), back: str = Form("/analysis?tab=entities"), db: Session = Depends(get_session)):
     from app.services.entities import set_override
 
-    set_override(db, norm.strip(), etype or None, canonical, bool(hidden))
+    if reset:
+        etype, canonical, hidden = "", "", None
+    set_override(db, norm.strip(), etype or None, canonical, bool(hidden), scope)
     db.flush()
     from app.services.matching import flag_name_hits
 
@@ -1543,8 +1561,8 @@ def entity_override(request: Request, norm: str = Form(...), etype: str = Form("
 
 @router.post("/entities/merge")
 def entities_merge(request: Request, names: list[str] = Form([]), names_all: str = Form(""), canonical: str = Form(""),
-                   scope: str = Form("all"), back: str = Form("/analysis?tab=entities"), db: Session = Depends(get_session)):
-    """Объединить отмеченные имена в одного персонажа — во всех текстах или только в одном."""
+                   scope: str = Depends(_edit_scope), back: str = Form("/analysis?tab=entities"), db: Session = Depends(get_session)):
+    """Объединить отмеченные имена в выбранной области."""
     from app.services.entities import merge_names
 
     names = _names_from_form(names, names_all)
@@ -1554,33 +1572,35 @@ def entities_merge(request: Request, names: list[str] = Form([]), names_all: str
         flash(request, "Отметьте хотя бы два имени (или одно и впишите имя персонажа)", "error")
     else:
         text_id = _int(scope) if scope != "all" else None
-        n = merge_names(db, names, target, text_id)
+        n = merge_names(db, names, target, text_id, scope)
         db.commit()
         where = f"в тексте «{db.get(TextDoc, text_id).title}»" if text_id and db.get(TextDoc, text_id) else "во всех текстах"
+        if scope.startswith("corpus:"):
+            where = "в выбранном корпусе"
         flash(request, f"Объединено в «{target}» {where}: вариантов {n}", "success")
     return redirect(back if back.startswith("/") else "/analysis?tab=entities")
 
 
 @router.post("/entities/split")
-def entities_split(request: Request, variant: str = Form(...), text_ids: list[str] = Form([]),
+def entities_split(request: Request, scope: str = Depends(_edit_scope), variant: str = Form(...), text_ids: list[str] = Form([]),
                    back: str = Form("/analysis?tab=entities"), db: Session = Depends(get_session)):
     from app.services.entities import split_name
 
-    split_name(db, variant.strip(), [int(t) for t in text_ids if t.isdigit()])
+    split_name(db, variant.strip(), [int(t) for t in text_ids if t.isdigit()], scope)
     db.commit()
     flash(request, f"«{variant}» отделено от персонажа", "success")
     return redirect(back if back.startswith("/") else "/analysis?tab=entities")
 
 
 @router.post("/places")
-def place_edit(request: Request, name: str = Form(...), action: str = Form("coords"), coords: str = Form(""),
+def place_edit(request: Request, scope: str = Depends(_edit_scope), name: str = Form(...), action: str = Form("coords"), coords: str = Form(""),
                option: str = Form(""), kind: str = Form(""), back: str = Form("/analysis?tab=geo"),
                db: Session = Depends(get_session)):
     """Ручная правка места на карте: координаты, вариант из справочника, «не на карте», сброс."""
     from app.services.geo import set_place
 
     try:
-        msg = set_place(db, name, action, coords, _int(option), kind)
+        msg = set_place(db, name, action, coords, _int(option), kind, scope)
         db.commit()
         flash(request, msg, "success")
     except ValueError as exc:

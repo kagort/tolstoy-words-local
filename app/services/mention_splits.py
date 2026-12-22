@@ -153,6 +153,7 @@ def separate(db, ids, source, name, detail, etype, selected):
     label, suffix = base, 1
     reserved = set(ovr["ovr"]) | set(ovr["glob"]) | set(ovr["glob"].values()) | set(ovr["text"].values())
     reserved.update(n for _, n in ovr["text"])
+    reserved.update(n for _, n in ovr.get("local", {}))
     reserved.update(o.canonical for o in ovr["ovr"].values())
     reserved.update(names(db))
     for settings in db.scalars(select(Dictionary.settings)):
