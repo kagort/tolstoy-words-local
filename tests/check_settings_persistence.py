@@ -57,10 +57,15 @@ def seed():
         data = Path("docs/Screenshots/test_map.jpg").read_bytes()
         db.add(CustomMap(id="map", title="Пример", image=data, mime="image/jpeg", points=[POINT]))
         db.flush()
-        manual_rules.save(db, "all", "image", {"map": {}}, map_id="map")
-        for scope in ("1", "corpus:1"):
-            manual_rules.save(db, scope, "map", {"": {"map_id": "map"}}, map_id="map")
-            manual_rules.save(db, scope, "epoch", {"": {"year": 1812, "layer": 1}})
+        if manual_rules.personal(db):
+            manual_rules.save(db, "all", "image", {"map": {}}, map_id="map")
+            for scope in ("1", "corpus:1"):
+                manual_rules.save(db, scope, "map", {"": {"map_id": "map"}}, map_id="map")
+                manual_rules.save(db, scope, "epoch", {"": {"year": 1812, "layer": 1815}})
+        else:
+            from app.models import EpochPin, MapPin
+            for binding in (dict(text_id=1), dict(corpus_id=1)):
+                db.add_all([MapPin(map_id="map", **binding), EpochPin(year=1812, layer=1815, **binding)])
 
 
 def snapshot():
